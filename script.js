@@ -1,0 +1,3710 @@
+const swiperAnimationConfig = {
+  speed: 700,
+  on: {
+    init: function () {
+      this.slides.forEach((slide) => {
+        slide.style.transitionTimingFunction =
+          "cubic-bezier(0.34, 1.8, 0.64, 1)";
+      });
+    },
+  },
+};
+
+/**
+ * Einfaches i18n: Plurale und Texte je nach Sprache
+ * - Sprache wird aus <html lang> oder optional body[data-locale] gelesen
+ * - Pluralformen via Intl.PluralRules
+ */
+const Locale = (() => {
+  function getLocale() {
+    const htmlLang = (
+      document.documentElement.getAttribute("lang") || ""
+    ).toLowerCase();
+    if (htmlLang) return htmlLang.split("-")[0];
+    const bodyLocale =
+      (document.body && document.body.getAttribute("data-locale")) || "";
+    if (bodyLocale) return bodyLocale.toLowerCase().split("-")[0];
+    const navLang = (navigator.language || "de").toLowerCase();
+    return navLang.split("-")[0];
+  }
+  return { get: getLocale };
+})();
+
+const TRANSLATIONS = {
+  de: {
+    selectDates: "Datum auswählen",
+    adults: { one: "{n} Erwachsener", other: "{n} Erwachsene" },
+    children: { one: "{n} Kind", other: "{n} Kinder" },
+    nights: { one: "{n} Übernachtung", other: "{n} Übernachtungen" },
+    nightsSuffix: " — klingt nach einer guten Auszeit!",
+  },
+  en: {
+    selectDates: "Select dates",
+    adults: { one: "{n} adult", other: "{n} adults" },
+    children: { one: "{n} child", other: "{n} children" },
+    nights: { one: "{n} night", other: "{n} nights" },
+    nightsSuffix: " — sounds like a great getaway!",
+  },
+  it: {
+    selectDates: "Seleziona le date",
+    adults: { one: "{n} adulto", other: "{n} adulti" },
+    children: { one: "{n} bambino", other: "{n} bambini" },
+    nights: { one: "{n} notte", other: "{n} notti" },
+    nightsSuffix: " — sembra una bella pausa!",
+  },
+  fr: {
+    selectDates: "Sélectionner les dates",
+    adults: { one: "{n} adulte", other: "{n} adultes" },
+    children: { one: "{n} enfant", other: "{n} enfants" },
+    nights: { one: "{n} nuit", other: "{n} nuits" },
+    nightsSuffix: " — ça ressemble à une belle escapade !",
+  },
+};
+
+const pluralRulesCache = new Map();
+
+function t(key) {
+  const locale = Locale.get();
+  const dict = TRANSLATIONS[locale] || TRANSLATIONS.de;
+  return dict[key] || TRANSLATIONS.de[key] || "";
+}
+
+function tCount(nounKey, count) {
+  const locale = Locale.get();
+  const dict = TRANSLATIONS[locale] || TRANSLATIONS.de;
+  const forms = dict[nounKey] || TRANSLATIONS.de[nounKey];
+  let pr = pluralRulesCache.get(locale);
+  if (!pr) {
+    try {
+      pr = new Intl.PluralRules(locale);
+    } catch (e) {
+      pr = new Intl.PluralRules("en");
+    }
+    pluralRulesCache.set(locale, pr);
+  }
+  let cat;
+  try {
+    cat = pr.select(count);
+  } catch {
+    cat = count === 1 ? "one" : "other";
+  }
+  const template = forms[cat] || forms.other;
+  return template.replace("{n}", String(count));
+}
+
+function personsSummary(adults, children) {
+  const adultsText = tCount("adults", adults);
+
+  // Only include children text if there are children (handle null/undefined/negative)
+  if (children && children > 0) {
+    const childrenText = tCount("children", children);
+    return adultsText + ", " + childrenText;
+  }
+
+  // Return only adults text when no children
+  return adultsText;
+}
+
+// Alternative version with more explicit logic:
+function personsSummaryDetailed(adults, children) {
+  const parts = [];
+
+  // Always include adults
+  parts.push(tCount("adults", adults));
+
+  // Only include children if count > 0
+  if (children && children > 0) {
+    parts.push(tCount("children", children));
+  }
+
+  return parts.join(", ");
+}
+
+// Flatpickr Locale-Hilfen
+function ensureFlatpickrLocales() {
+  if (!window.flatpickr || !window.flatpickr.l10ns) return;
+  const l = window.flatpickr.l10ns;
+  // Französisch (falls nicht geladen)
+  if (!l.fr) {
+    l.fr = {
+      firstDayOfWeek: 1,
+      weekdays: {
+        shorthand: ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"],
+        longhand: [
+          "Dimanche",
+          "Lundi",
+          "Mardi",
+          "Mercredi",
+          "Jeudi",
+          "Vendredi",
+          "Samedi",
+        ],
+      },
+      months: {
+        shorthand: [
+          "Janv",
+          "Févr",
+          "Mars",
+          "Avr",
+          "Mai",
+          "Juin",
+          "Juil",
+          "Août",
+          "Sept",
+          "Oct",
+          "Nov",
+          "Déc",
+        ],
+        longhand: [
+          "Janvier",
+          "Février",
+          "Mars",
+          "Avril",
+          "Mai",
+          "Juin",
+          "Juillet",
+          "Août",
+          "Septembre",
+          "Octobre",
+          "Novembre",
+          "Décembre",
+        ],
+      },
+      rangeSeparator: " au ",
+      weekAbbreviation: "Sem",
+      scrollTitle: "Défiler pour augmenter",
+      toggleTitle: "Cliquer pour basculer",
+    };
+  }
+  // Italienisch (falls nicht geladen)
+  if (!l.it) {
+    l.it = {
+      firstDayOfWeek: 1,
+      weekdays: {
+        shorthand: ["Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab"],
+        longhand: [
+          "Domenica",
+          "Lunedì",
+          "Martedì",
+          "Mercoledì",
+          "Giovedì",
+          "Venerdì",
+          "Sabato",
+        ],
+      },
+      months: {
+        shorthand: [
+          "Gen",
+          "Feb",
+          "Mar",
+          "Apr",
+          "Mag",
+          "Giu",
+          "Lug",
+          "Ago",
+          "Set",
+          "Ott",
+          "Nov",
+          "Dic",
+        ],
+        longhand: [
+          "Gennaio",
+          "Febbraio",
+          "Marzo",
+          "Aprile",
+          "Maggio",
+          "Giugno",
+          "Luglio",
+          "Agosto",
+          "Settembre",
+          "Ottobre",
+          "Novembre",
+          "Dicembre",
+        ],
+      },
+      rangeSeparator: " al ",
+      weekAbbreviation: "Sett",
+      scrollTitle: "Scorri per aumentare",
+      toggleTitle: "Clicca per alternare",
+    };
+  }
+}
+
+function resolveFlatpickrLocale() {
+  const lang = Locale.get();
+  if (!window.flatpickr || !window.flatpickr.l10ns) return lang;
+  ensureFlatpickrLocales();
+  const l = window.flatpickr.l10ns;
+  if (l[lang]) return l[lang];
+  if (lang.startsWith("de")) return l.de || "de";
+  if (lang.startsWith("fr")) return l.fr || "fr";
+  if (lang.startsWith("it")) return l.it || "it";
+  return l.default;
+}
+
+function createTopicSlug(topicName) {
+  if (!topicName) return "";
+
+  return (
+    topicName
+      .toLowerCase()
+      .trim()
+      // Handle specific replacements first
+      .replace(/ & /g, "-")
+      .replace(/\(/g, "") // Remove opening parentheses
+      .replace(/\)/g, "") // Remove closing parentheses
+      .replace(/[^\w\s-]/g, "") // Remove special characters except spaces and dashes
+      .replace(/\s+/g, "-") // Replace spaces with dashes
+      .replace(/-+/g, "-") // Replace multiple dashes with single dash
+      .replace(/^-|-$/g, "")
+  ); // Remove leading/trailing dashes
+}
+
+class GalleryDataParser {
+  constructor() {
+    this.cachedData = null;
+  }
+
+  parse() {
+    if (this.cachedData) return this.cachedData;
+
+    const result = [];
+    const dataSource = document.querySelector(".data-source");
+    const topicItems = dataSource.querySelectorAll("[data-topic-name]");
+
+    topicItems.forEach((item) => {
+      const topic = {
+        topicname: createTopicSlug(item.getAttribute("data-topic-name")),
+        galleryname: createTopicSlug(item.getAttribute("data-gallery-name")),
+        images: {},
+        heroImages: {},
+        quoteImages: {},
+      };
+
+      // Grab Heading and Summary for each topic
+      const headingEl = item.querySelector("[data-source-heading]");
+      const summaryEl = item.querySelector("[data-source-summary]");
+      const heroTitleEl = item.querySelector("[data-source-header-title]");
+
+      if (headingEl) {
+        topic.heading = headingEl.getAttribute("data-source-heading");
+      }
+
+      if (summaryEl) {
+        topic.summary = summaryEl.getAttribute("data-source-summary");
+      }
+
+      if (heroTitleEl) {
+        topic.headerTitle = heroTitleEl.getAttribute(
+          "data-source-header-title"
+        );
+      }
+
+      // Parse gallery images (existing functionality)
+      item.querySelectorAll(".images-gallery").forEach((gallery) => {
+        const season = gallery.getAttribute("data-season");
+        topic.images[season] = Array.from(
+          gallery.querySelectorAll("[data-img-url]")
+        ).map((img) => img.getAttribute("data-img-url"));
+      });
+
+      // Parse hero images for different seasons
+      const heroSummer = item.querySelector("[data-hero-summer-img]");
+      const heroWinter = item.querySelector("[data-hero-winter-img]");
+
+      if (heroSummer) {
+        topic.heroImages.summer = heroSummer.getAttribute(
+          "data-hero-summer-img"
+        );
+      }
+      if (heroWinter) {
+        topic.heroImages.winter = heroWinter.getAttribute(
+          "data-hero-winter-img"
+        );
+      }
+
+      // Parse quote images for different seasons
+      const quoteSummer = item.querySelector("[data-quote-summer-img]");
+      const quoteWinter = item.querySelector("[data-quote-winter-img]");
+
+      if (quoteSummer) {
+        topic.quoteImages.summer = quoteSummer.getAttribute(
+          "data-quote-summer-img"
+        );
+      }
+      if (quoteWinter) {
+        topic.quoteImages.winter = quoteWinter.getAttribute(
+          "data-quote-winter-img"
+        );
+      }
+
+      result.push(topic);
+    });
+
+    console.log("Parsed topic data with headings and summaries:", result);
+    return (this.cachedData = result);
+  }
+
+  getSeasonImages(topicName, season) {
+    const data = this.parse();
+    const topic = data.find((t) => t.topicname === topicName);
+    return topic ? topic.images[season] || [] : [];
+  }
+
+  getHeroImage(topicName, season) {
+    const data = this.parse();
+    const topic = data.find((t) => t.topicname === topicName);
+    return topic ? topic.heroImages[season] || null : null;
+  }
+
+  getQuoteImage(topicName, season) {
+    const data = this.parse();
+    const topic = data.find((t) => t.topicname === topicName);
+    return topic ? topic.quoteImages[season] || null : null;
+  }
+
+  // Get all images for a topic and season
+  getAllTopicImages(topicName, season) {
+    const data = this.parse();
+    const topic = data.find((t) => t.topicname === topicName);
+
+    if (!topic) return null;
+
+    return {
+      galleryImages: topic.images[season] || [],
+      heroImage: topic.heroImages[season] || null,
+      quoteImage: topic.quoteImages[season] || null,
+    };
+  }
+}
+class URLManager {
+  static getParameter(param) {
+    const urlParams = new URLSearchParams(window.location.search);
+    return urlParams.get(param);
+  }
+
+  static updateParameter(param, value) {
+    const url = new URL(window.location);
+    url.searchParams.set(param, value);
+    window.history.pushState({ [param]: value }, "", url);
+    console.log(`📍 Updated URL parameter: ${param}=${value}`);
+  }
+
+  static removeParameter(param) {
+    const url = new URL(window.location);
+    url.searchParams.delete(param);
+    window.history.pushState({}, "", url);
+  }
+
+  static getInitialState() {
+    const topic = this.getParameter("topic");
+    const season = this.getParameter("season");
+
+    return {
+      topic: topic ? topic.toLowerCase() : null,
+      season: ["summer", "winter"].includes(season) ? season : null, // Return null if no URL param
+    };
+  }
+
+  static setupBrowserNavigation(callback) {
+    window.addEventListener("popstate", (event) => {
+      const newState = this.getInitialState();
+      if (callback) callback(newState);
+    });
+  }
+}
+
+class SeasonController extends EventTarget {
+  constructor(initialSeason = "summer") {
+    super();
+    this.currentSeason = initialSeason;
+    this.components = new Set();
+  }
+
+  registerComponent(component) {
+    this.components.add(component);
+  }
+
+  unregisterComponent(component) {
+    this.components.delete(component);
+  }
+
+  switchSeason(newSeason) {
+    if (this.currentSeason === newSeason) return;
+
+    const oldSeason = this.currentSeason;
+    this.currentSeason = newSeason;
+
+    // Update URL
+    URLManager.updateParameter("season", newSeason);
+
+    // Notify all registered components
+    this.dispatchEvent(
+      new CustomEvent("seasonChange", {
+        detail: {
+          newSeason,
+          oldSeason,
+          components: Array.from(this.components),
+        },
+      })
+    );
+
+    console.log(`🌍 Season switched from ${oldSeason} to ${newSeason}`);
+  }
+
+  getCurrentSeason() {
+    return this.currentSeason;
+  }
+}
+
+class HeroImageManager {
+  
+  constructor(galleryData, seasonController) {
+    this.data = galleryData;
+    this.seasonController = seasonController;
+    // FIXED: Get season from controller, not hardcoded default
+    this.season = seasonController.getCurrentSeason();
+    this.topicToImageMap = this.buildImageMap();
+    this.heroImg = document.querySelector(".hero_img");
+    this.currentTopic = null;
+    this.hasLoadedInitialImage = false;
+    this.imageCache = new Map();
+    this.isTransitioning = false;
+
+    // Register with season controller
+    this.seasonController.registerComponent(this);
+    this.setupSeasonListener();
+
+    this.init();
+  }
+
+  setupSeasonListener() {
+    this.seasonController.addEventListener("seasonChange", (e) => {
+      const { newSeason } = e.detail;
+      this.season = newSeason;
+      this.topicToImageMap = this.buildImageMap();
+      this.preloadImages();
+
+      if (
+        this.hasLoadedInitialImage &&
+        this.currentTopic &&
+        this.topicToImageMap[this.currentTopic.toLowerCase()]
+      ) {
+        this.loadHeroImage(this.currentTopic.toLowerCase(), true);
+      }
+    });
+  }
+
+  handleInitialTopicAndSeason() {
+    const initialState = URLManager.getInitialState();
+
+    // FIXED: Use the season from the controller, which is already correctly determined
+    const currentSeason = this.seasonController.getCurrentSeason();
+    
+    // If the determined season is different from what we built the image map with, rebuild it
+    if (currentSeason !== this.season) {
+      this.season = currentSeason;
+      this.topicToImageMap = this.buildImageMap();
+      this.preloadImages();
+      console.log(`🖼️ HeroImageManager: Updated season to ${currentSeason}`);
+    }
+
+    this.showHeroImage();
+
+    setTimeout(() => {
+      this.hasLoadedInitialImage = true;
+
+      if (initialState.topic) {
+        const topicKey = initialState.topic.toLowerCase();
+        if (this.topicToImageMap[topicKey]) {
+          this.loadHeroImage(topicKey, false);
+          this.currentTopic = topicKey;
+          console.log(
+            `🖼️ Loaded initial hero image for topic: ${topicKey} (season: ${this.season})`
+          );
+        }
+        this.clickTopicButton(topicKey);
+      } else {
+        // Load default hero image based on current season
+        const firstTopicButton = document.querySelector("[data-topic]");
+        if (firstTopicButton) {
+          const firstTopic = firstTopicButton
+            .getAttribute("data-topic")
+            .toLowerCase();
+          if (this.topicToImageMap[firstTopic]) {
+            this.loadHeroImage(firstTopic, false);
+            this.currentTopic = firstTopic;
+            console.log(
+              `🖼️ Loaded default hero image for topic: ${firstTopic} (season: ${this.season})`
+            );
+          }
+        }
+      }
+    }, 500);
+  }
+
+  buildImageMap() {
+    const imageMap = {};
+    this.data.forEach((topic) => {
+      const topicKey = topic.topicname.toLowerCase();
+      const heroImage = topic.heroImages?.[this.season];
+      if (heroImage) {
+        imageMap[topicKey] = heroImage;
+      }
+    });
+    return imageMap;
+  }
+
+  preloadImages() {
+    Object.entries(this.topicToImageMap).forEach(([topic, imageUrl]) => {
+      if (!this.imageCache.has(imageUrl)) {
+        const img = new Image();
+        img.src = imageUrl;
+        img.onload = () => {
+          this.imageCache.set(imageUrl, img);
+        };
+        img.onerror = () => {
+          console.warn(`Failed to preload hero image: ${imageUrl}`);
+        };
+      }
+    });
+  }
+
+  init() {
+    if (!this.heroImg) return;
+    this.preloadImages();
+    this.handleInitialTopicAndSeason();
+    this.setupTopicChangeListener();
+  }
+
+  clickTopicButton(topicSlug) {
+    // Find the topic button with matching data-topic attribute
+    const topicButton = document.querySelector(`[data-topic="${topicSlug}"]`);
+
+    if (topicButton) {
+      console.log(`🎯 Clicking topic button for: ${topicSlug}`);
+      topicButton.click();
+    } else {
+      console.warn(`⚠️ Topic button not found for: ${topicSlug}`);
+      // Debug: Show available buttons
+      const allButtons = document.querySelectorAll("[data-topic]");
+      console.log(
+        "Available topic buttons:",
+        Array.from(allButtons).map((btn) => btn.getAttribute("data-topic"))
+      );
+    }
+  }
+
+  setupTopicChangeListener() {
+    document.addEventListener("topicChange", (e) => {
+      const selectedTopic = e.detail.topic.toLowerCase();
+      this.currentTopic = selectedTopic;
+
+      if (this.hasLoadedInitialImage && this.topicToImageMap[selectedTopic]) {
+        this.loadHeroImage(selectedTopic, true);
+      }
+    });
+  }
+
+  loadHeroImage(topicKey, animated = false) {
+    if (this.isTransitioning) return;
+
+    const imageUrl = this.topicToImageMap[topicKey];
+    if (!imageUrl || !this.heroImg) return;
+
+    this.isTransitioning = true;
+
+    if (this.imageCache.has(imageUrl)) {
+      this.performFadeTransition(imageUrl, animated);
+    } else {
+      const tempImg = new Image();
+      tempImg.src = imageUrl;
+
+      tempImg.onload = () => {
+        this.imageCache.set(imageUrl, tempImg);
+        this.performFadeTransition(imageUrl, animated);
+      };
+
+      tempImg.onerror = () => {
+        console.warn(`Failed to load hero image for topic: ${topicKey}`);
+        this.isTransitioning = false;
+        this.showHeroImage();
+      };
+    }
+  }
+
+  performFadeTransition(imageUrl, animated) {
+    if (!animated) {
+      // No animation - just set image directly
+      this.heroImg.removeAttribute("srcset");
+      this.heroImg.removeAttribute("sizes");
+      this.heroImg.src = imageUrl;
+      this.heroImg.style.opacity = "1";
+      this.isTransitioning = false;
+      return;
+    }
+
+    // Step 1: Fade out
+    this.heroImg.style.opacity = "0";
+
+    // Step 2: Change image while invisible, then fade in with scale
+    setTimeout(() => {
+      // Remove scale class while invisible
+      this.heroImg.classList.remove("scaleup");
+
+      // Change image
+      this.heroImg.removeAttribute("srcset");
+      this.heroImg.removeAttribute("sizes");
+      this.heroImg.src = imageUrl;
+
+      // Force reflow to ensure class is removed
+      void this.heroImg.offsetWidth;
+
+      // Add scale class back for new image (forces restart)
+      this.heroImg.classList.add("scaleup");
+
+      // Fade back in
+      this.heroImg.style.opacity = "1";
+
+      this.isTransitioning = false;
+    }, 200);
+  }
+
+  showHeroImage() {
+    if (this.heroImg) {
+      this.heroImg.style.visibility = "visible";
+      if (!this.isTransitioning) {
+        this.heroImg.style.opacity = "1";
+      }
+    }
+  }
+
+  getCurrentTopic() {
+    return this.currentTopic;
+  }
+}
+
+class TopicSwiperManager {
+  constructor(data) {
+    this.data = data;
+    this.swiper = null;
+    this.triggers = [];
+    this.tabItems = [];
+    this.currentTopic = null;
+    this.init();
+  }
+
+  init() {
+    this.setupElements();
+    this.initializeSwiper();
+    this.setupEventListeners();
+    this.setupDefaultTopic();
+  }
+
+  setupElements() {
+    this.triggers = document.querySelectorAll(".topic_button[data-topic]");
+    this.tabItems = Array.from(this.triggers).map((trigger) =>
+      trigger.closest(".swiper-slide")
+    );
+  }
+
+  initializeSwiper() {
+    if (this.swiper) {
+      this.swiper.destroy(true, true);
+    }
+
+    this.swiper = new Swiper(".swiper.is-topic", {
+      slidesPerView: 2.5,
+      spaceBetween: 0,
+      rewind: true,
+      navigation: {
+        nextEl: ".topic_next-btn",
+        prevEl: ".topic_prev-btn",
+      },
+      keyboard: {
+        enabled: true,
+        onlyInViewport: true,
+      },
+      breakpoints: {
+        389: { slidesPerView: 3.5 },
+        480: { slidesPerView: 3 },
+        768: { slidesPerView: 4 },
+      },
+      on: {
+        init: () => this.correctSwiperARIARoles(),
+        update: () => this.correctSwiperARIARoles(),
+      },
+    });
+
+    // Delayed check in case Swiper overrides attributes after initialization
+    setTimeout(() => this.correctSwiperARIARoles(), 1000);
+  }
+
+  correctSwiperARIARoles() {
+    const topicWrapper = document.querySelector(".swiper-wrapper.is-topic");
+    if (topicWrapper) {
+      topicWrapper.setAttribute("role", "tablist");
+
+      const topicSlides = topicWrapper.querySelectorAll(".swiper-slide");
+      topicSlides.forEach((slide) => {
+        slide.setAttribute("role", "tab");
+        if (!slide.hasAttribute("aria-selected")) {
+          slide.setAttribute("aria-selected", "false");
+        }
+      });
+
+      const anySelected = Array.from(topicSlides).some(
+        (slide) => slide.getAttribute("aria-selected") === "true"
+      );
+      if (!anySelected && topicSlides.length > 0) {
+        topicSlides[0].setAttribute("aria-selected", "true");
+      }
+    }
+  }
+
+  setupEventListeners() {
+    this.triggers.forEach((trigger) => {
+      trigger.addEventListener("click", () => {
+        this.handleTopicClick(trigger);
+      });
+    });
+  }
+
+  handleTopicClick(trigger) {
+    // Reset visual feedback for all triggers
+    this.triggers.forEach((btn) => {
+      btn.classList.remove("is-active");
+    });
+
+    // Reset ARIA attributes on tab elements
+    this.tabItems.forEach((tabItem) => {
+      if (tabItem) {
+        tabItem.setAttribute("aria-selected", "false");
+      }
+    });
+
+    // Set visual feedback for active trigger
+    trigger.classList.add("is-active");
+
+    // Set ARIA attributes for parent tab element
+    const parentTabItem = trigger.closest(".swiper-slide");
+    if (parentTabItem) {
+      parentTabItem.setAttribute("aria-selected", "true");
+    }
+
+    const topic = trigger.getAttribute("data-topic").toLowerCase();
+    this.currentTopic = topic;
+
+    URLManager.updateParameter("topic", topic);
+
+    const evt = new CustomEvent("topicChange", {
+      detail: { topic, manual: true },
+    });
+    document.dispatchEvent(evt);
+
+    // Slide to active topic
+    const index = Array.from(this.triggers).findIndex((btn) => btn === trigger);
+    this.swiper.slideTo(index);
+  }
+
+  setupDefaultTopic() {
+    const initialState = URLManager.getInitialState();
+    let defaultTopic = initialState.topic;
+
+    if (!defaultTopic && this.triggers.length > 0) {
+      defaultTopic = this.triggers[0].getAttribute("data-topic").toLowerCase();
+    }
+
+    this.triggers.forEach((trigger, index) => {
+      const triggerTopic = trigger.getAttribute("data-topic").toLowerCase();
+      const isActive = triggerTopic === defaultTopic;
+
+      if (isActive) {
+        trigger.classList.add("is-active");
+        this.currentTopic = defaultTopic;
+      } else {
+        trigger.classList.remove("is-active");
+      }
+
+      const parentTabItem = trigger.closest(".swiper-slide");
+      if (parentTabItem) {
+        parentTabItem.setAttribute(
+          "aria-selected",
+          isActive ? "true" : "false"
+        );
+      }
+
+      if (isActive) {
+        const evt = new CustomEvent("topicChange", {
+          detail: { topic: defaultTopic, manual: false },
+        });
+        document.dispatchEvent(evt);
+
+        setTimeout(() => {
+          this.swiper.slideTo(index);
+        }, 100);
+      }
+    });
+  }
+
+  destroy() {
+    if (this.swiper) {
+      this.swiper.destroy(true, true);
+      this.swiper = null;
+    }
+  }
+
+  getCurrentTopic() {
+    return this.currentTopic;
+  }
+}
+
+class GalleryTabsRenderer {
+  constructor(jsonData) {
+    this.data = jsonData;
+    this.template = document
+      .querySelector(".gallery_tabs-collection-item")
+      ?.cloneNode(true);
+    this.container = document.querySelector(
+      ".gallery_tabs-collection-item"
+    )?.parentElement;
+  }
+
+  renderTabs() {
+    if (!this.template || !this.container) return;
+
+    this.container.innerHTML = "";
+
+    this.data.forEach((topic) => {
+      const clone = this.template.cloneNode(true);
+
+      const textElement = clone.querySelector("p");
+      if (textElement) {
+        textElement.textContent = topic.galleryname;
+
+        // Use centralized slug function for consistency
+        const topicSlug = createTopicSlug(topic.topicname);
+        textElement.setAttribute("data-gallery-id", topicSlug);
+        textElement.setAttribute("data-topic-target", topicSlug);
+      }
+
+      this.container.appendChild(clone);
+    });
+  }
+}
+
+class GalleryImageRenderer {
+  constructor(jsonData, season) {
+    this.data = jsonData;
+    this.season = season || "summer";
+    this.template = document
+      .querySelector(".swiper-slide.is-gallery")
+      ?.cloneNode(true);
+    this.container = document.querySelector(
+      ".swiper-slide.is-gallery"
+    )?.parentElement;
+  }
+
+  renderImages() {
+    if (!this.container || !this.template) return;
+
+    this.container.innerHTML = "";
+
+    this.data.forEach((topic) => {
+      const images = topic.images?.[this.season] || [];
+      images.forEach((srcUrl) => {
+        const slideClone = this.template.cloneNode(true);
+        const slideImg = slideClone?.querySelector("img");
+        const topicSlug = createTopicSlug(topic.topicname);
+        slideClone.setAttribute("data-gallery-id", topicSlug);
+        slideClone.setAttribute("data-topic-target", topicSlug);
+
+        if (slideImg) {
+          slideImg.src = srcUrl;
+          slideImg.alt = topic.galleryname || topic.topicname;
+        }
+
+        this.container.appendChild(slideClone);
+      });
+    });
+  }
+
+  updateSeason(newSeason) {
+    this.season = newSeason;
+    this.renderImages();
+  }
+}
+
+class GallerySwiperManager {
+  constructor(data, season) {
+    this.data = data;
+    this.season = season || "summer";
+    this.swiper = null;
+    this.triggerElements = [];
+    this.tabItems = [];
+    this.currentActiveTab = null;
+    this.init();
+  }
+
+  init() {
+    this.setupElements();
+    this.initializeSwiper();
+    this.setupEventListeners();
+    this.updateActiveTab();
+  }
+
+  setupElements() {
+    this.triggerElements = document.querySelectorAll(".gallery_tabs");
+    this.tabItems = document.querySelectorAll(".gallery_tabs-collection-item");
+  }
+
+  initializeSwiper() {
+    if (this.swiper) {
+      this.swiper.destroy(true, true);
+    }
+
+    this.swiper = new Swiper(".swiper.is-gallery", {
+      ...swiperAnimationConfig,
+      slidesPerView: 1.2,
+      spaceBetween: 16,
+      centeredSlides: false,
+      initialSlide: 0,
+      rewind: true,
+      navigation: {
+        nextEl: ".gallery_next-btn",
+        prevEl: ".gallery_prev-btn",
+      },
+      keyboard: { enabled: true, onlyInViewport: true },
+      breakpoints: {
+        480: {
+          slidesPerView: 2.2,
+          spaceBetween: 16,
+          centeredSlides: false,
+          initialSlide: 0,
+        },
+        992: {
+          slidesPerView: 2,
+          spaceBetween: 32,
+          centeredSlides: true,
+          initialSlide: 1,
+        },
+      },
+    });
+
+    // Setup slide change listener
+    this.swiper.on("slideChange", () => this.updateActiveTab());
+  }
+
+  normalizeTopicForComparison(topic) {
+    return createTopicSlug(topic);
+  }
+  setupEventListeners() {
+    this.triggerElements.forEach((trigger) => {
+      trigger.addEventListener("click", () => {
+        this.handleTabClick(trigger);
+      });
+    });
+
+    // Topic changes ALWAYS control gallery tabs
+    document.addEventListener("topicChange", (e) => {
+      this.handleTopicChange(e.detail.topic);
+    });
+  }
+
+  handleTabClick(trigger) {
+    const targetCategory = trigger.getAttribute("data-gallery-id");
+
+    // Store current active tab
+    this.currentActiveTab = targetCategory;
+
+    this.navigateToTab(targetCategory);
+    this.updateTabVisualState(targetCategory);
+  }
+
+  handleTopicChange(selectedTopic) {
+    // Topic changes ALWAYS update gallery - no conditions
+    const targetIndex = this.findSlideIndexByTopic(selectedTopic);
+    if (targetIndex !== -1) {
+      this.swiper.slideTo(targetIndex);
+    }
+    this.updateTabSelection(selectedTopic);
+
+    // Update current active tab to match topic
+    this.currentActiveTab = selectedTopic.toLowerCase();
+  }
+
+  // Get current gallery tab
+  getCurrentActiveTab() {
+    const activeTab = document.querySelector(".gallery_tabs.is-custom-current");
+    if (activeTab) {
+      return activeTab.getAttribute("data-gallery-id");
+    }
+    return this.currentActiveTab;
+  }
+
+  // Separate navigation logic
+  navigateToTab(targetCategory) {
+    const wrapper = document.querySelector(".swiper-wrapper.is-gallery");
+    if (!wrapper) return;
+
+    const allSlides = wrapper.querySelectorAll(".swiper-slide.is-gallery");
+    let targetIndex = 0;
+
+    allSlides.forEach((slide, idx) => {
+      if (
+        slide.getAttribute("data-gallery-id") === targetCategory &&
+        targetIndex === 0
+      ) {
+        targetIndex = idx;
+      }
+    });
+
+    this.swiper.slideTo(targetIndex);
+  }
+
+  // Separate visual state update logic
+  updateTabVisualState(targetCategory) {
+    // Reset all tabs
+    this.triggerElements.forEach((trigger) => {
+      trigger.classList.remove("is-custom-current");
+    });
+
+    this.tabItems.forEach((item) => {
+      item.setAttribute("aria-selected", "false");
+    });
+
+    // Set active tab
+    const activeTrigger = document.querySelector(
+      `.gallery_tabs[data-gallery-id="${targetCategory}"]`
+    );
+    if (activeTrigger) {
+      activeTrigger.classList.add("is-custom-current");
+
+      const parentTabItem =
+        activeTrigger.closest('[role="tab"]') ||
+        activeTrigger.closest(".gallery_tabs-collection-item");
+
+      if (parentTabItem) {
+        parentTabItem.setAttribute("aria-selected", "true");
+      }
+    }
+  }
+
+  updateSeason(newSeason) {
+    // Store current active tab BEFORE any changes
+    const activeTabBeforeDestroy = this.getCurrentActiveTab();
+
+    this.season = newSeason;
+
+    // Re-initialize swiper without rendering
+    // (rendering is handled by GalleryImageRenderer)
+    this.destroy();
+    this.init();
+
+    // Restore the gallery tab state after recreation
+    if (activeTabBeforeDestroy) {
+      // Temporarily remove slideChange listener to prevent interference
+      this.swiper.off("slideChange");
+
+      // Restore state immediately
+      this.currentActiveTab = activeTabBeforeDestroy;
+      this.updateTabVisualState(activeTabBeforeDestroy);
+      this.navigateToTab(activeTabBeforeDestroy);
+
+      // Re-enable slideChange listener after restoration
+      setTimeout(() => {
+        this.swiper.on("slideChange", () => this.updateActiveTab());
+      }, 50);
+    }
+  }
+
+  findSlideIndexByTopic(selectedTopic) {
+    if (!this.swiper || !this.swiper.slides) return 0;
+
+    const normalizedSelectedTopic =
+      this.normalizeTopicForComparison(selectedTopic);
+
+    let targetIndex = 0;
+    this.swiper.slides.forEach((slide, idx) => {
+      const slideTopic =
+        slide.getAttribute("data-topic-target") ||
+        slide.getAttribute("data-gallery-id") ||
+        "";
+      const normalizedSlideTopic = this.normalizeTopicForComparison(slideTopic);
+
+      if (
+        normalizedSlideTopic === normalizedSelectedTopic &&
+        targetIndex === 0
+      ) {
+        targetIndex = idx;
+      }
+    });
+    return targetIndex;
+  }
+
+  updateTabSelection(selectedTopic) {
+    const normalizedSelectedTopic =
+      this.normalizeTopicForComparison(selectedTopic);
+
+    this.triggerElements.forEach((tab) => {
+      tab.classList.remove("is-custom-current");
+      const tabTopic =
+        tab.getAttribute("data-topic-target") ||
+        tab.getAttribute("data-gallery-id") ||
+        "";
+      const normalizedTabTopic = this.normalizeTopicForComparison(tabTopic);
+
+      if (normalizedTabTopic === normalizedSelectedTopic) {
+        tab.classList.add("is-custom-current");
+      }
+
+      const parentTab = tab.closest('[role="tab"]');
+      if (parentTab) {
+        parentTab.setAttribute(
+          "aria-selected",
+          normalizedTabTopic === normalizedSelectedTopic ? "true" : "false"
+        );
+        tab.removeAttribute("aria-selected");
+      } else {
+        tab.setAttribute(
+          "aria-selected",
+          normalizedTabTopic === normalizedSelectedTopic ? "true" : "false"
+        );
+      }
+    });
+  }
+
+  updateActiveTab() {
+    // Add safety checks for swiper initialization
+    if (
+      !this.swiper ||
+      !this.swiper.slides ||
+      this.swiper.slides.length === 0
+    ) {
+      return;
+    }
+
+    const activeSlide = this.swiper.slides[this.swiper.activeIndex];
+    if (!activeSlide) {
+      return;
+    }
+
+    const activeCategory = activeSlide.getAttribute("data-gallery-id");
+    if (!activeCategory) {
+      return;
+    }
+
+    // Update current active tab
+    this.currentActiveTab = activeCategory;
+
+    // Use the centralized visual state update
+    this.updateTabVisualState(activeCategory);
+  }
+
+  destroy() {
+    if (this.swiper) {
+      // Remove slideChange event listener before destroying to prevent unwanted events
+      this.swiper.off("slideChange");
+      this.swiper.destroy(true, true);
+      this.swiper = null;
+    }
+  }
+}
+
+class QuoteImageManager {
+  constructor(galleryData, season) {
+    this.data = galleryData;
+    this.season = season || "summer";
+    this.topicToImageMap = this.buildImageMap();
+    this.quoteImg = null;
+    this.currentTopic = null;
+    this.init();
+
+    if (window.seasonController) {
+      window.seasonController.addEventListener("seasonChange", (e) => {
+        this.updateSeason(e.detail.newSeason, this.currentTopic);
+      });
+    }
+  }
+
+  buildImageMap() {
+    const imageMap = {};
+
+    this.data.forEach((topic) => {
+      const topicKey = topic.topicname.toLowerCase();
+      const quoteImage = topic.quoteImages?.[this.season];
+
+      if (quoteImage) {
+        imageMap[topicKey] = quoteImage;
+      }
+    });
+
+    return imageMap;
+  }
+
+  updateSeason(newSeason, currentTopic = null) {
+    this.season = newSeason;
+    this.topicToImageMap = this.buildImageMap();
+
+    // FIXED: If no currentTopic is provided, try to determine it from the current state
+    let topicToUse = currentTopic;
+    
+    if (!topicToUse) {
+      // Try to get the current topic from various sources
+      topicToUse = this.getCurrentTopicFromDOM();
+    }
+
+    if (topicToUse && this.topicToImageMap[topicToUse.toLowerCase()]) {
+      this.loadQuoteImage(topicToUse.toLowerCase());
+    } else {
+      // FIXED: If no specific topic, try to load the first available topic's image for the new season
+      this.loadDefaultQuoteImageForSeason();
+    }
+  }
+
+  // FIXED: New method to determine current topic from DOM state
+  getCurrentTopicFromDOM() {
+    // Try to find the currently active topic button
+    const activeTopicButton = document.querySelector(".topic_button.is-active");
+    if (activeTopicButton) {
+      return activeTopicButton.getAttribute("data-topic");
+    }
+
+    // Fallback: try to find the first topic button (which would be the default)
+    const firstTopicButton = document.querySelector(".topic_button[data-topic]");
+    if (firstTopicButton) {
+      return firstTopicButton.getAttribute("data-topic");
+    }
+
+    return null;
+  }
+
+  // FIXED: New method to load default quote image when no specific topic is available
+  loadDefaultQuoteImageForSeason() {
+    // Try to find the first available topic that has a quote image for this season
+    const firstAvailableTopic = Object.keys(this.topicToImageMap)[0];
+    
+    if (firstAvailableTopic) {
+      this.loadQuoteImage(firstAvailableTopic);
+      console.log(`🖼️ QuoteImageManager: Loaded default quote image for season ${this.season}, topic: ${firstAvailableTopic}`);
+    } else {
+      console.log(`⚠️ QuoteImageManager: No quote images available for season ${this.season}`);
+      this.showQuoteImage(); // Just show whatever image is currently there
+    }
+  }
+
+  init() {
+    this.findQuoteImageElement();
+    if (!this.quoteImg) return;
+
+    this.handleInitialTopic();
+    this.setupTopicChangeListener();
+  }
+
+  findQuoteImageElement() {
+    // First check if video element exists
+    const quoteVideo = document.querySelector("[data-quote-video]");
+    if (quoteVideo) {
+      // Video is present, don't look for image element
+      this.quoteImg = null;
+      return;
+    }
+
+    // Video not found, look for image element
+    this.quoteImg = document.querySelector("[data-quote-image]");
+  }
+
+  handleInitialTopic() {
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramTopic = urlParams.get("topic");
+
+    if (paramTopic && this.topicToImageMap[paramTopic.toLowerCase()]) {
+      this.currentTopic = paramTopic.toLowerCase();
+      this.loadQuoteImage(this.currentTopic);
+    } else {
+      // FIXED: If no URL topic, try to determine and load a default topic
+      const defaultTopic = this.getCurrentTopicFromDOM();
+      
+      if (defaultTopic && this.topicToImageMap[defaultTopic.toLowerCase()]) {
+        this.currentTopic = defaultTopic.toLowerCase();
+        this.loadQuoteImage(this.currentTopic);
+        console.log(`🖼️ QuoteImageManager: Loaded default topic ${this.currentTopic} for season ${this.season}`);
+      } else {
+        // Load the first available topic's image as fallback
+        this.loadDefaultQuoteImageForSeason();
+      }
+      
+      this.showQuoteImage();
+    }
+  }
+
+  setupTopicChangeListener() {
+    document.addEventListener("topicChange", (e) => {
+      const selectedTopic = e.detail.topic.toLowerCase();
+      this.currentTopic = selectedTopic; // FIXED: Always update currentTopic
+      
+      if (this.topicToImageMap[selectedTopic]) {
+        this.loadQuoteImage(selectedTopic);
+      } else {
+        console.warn(`⚠️ QuoteImageManager: No quote image found for topic ${selectedTopic} in season ${this.season}`);
+      }
+    });
+  }
+
+  loadQuoteImage(topicKey) {
+    const imageUrl = this.topicToImageMap[topicKey];
+    if (!imageUrl || !this.quoteImg) return;
+
+    const tempImg = new Image();
+    tempImg.src = imageUrl;
+
+    tempImg.onload = () => {
+      this.quoteImg.removeAttribute("srcset");
+      this.quoteImg.removeAttribute("sizes");
+      this.quoteImg.src = imageUrl;
+
+      this.showQuoteImage();
+      console.log(`🖼️ QuoteImageManager: Loaded quote image for topic ${topicKey}, season ${this.season}`);
+    };
+
+    tempImg.onerror = () => {
+      console.warn(`Failed to load quote image for topic: ${topicKey}`);
+      this.showQuoteImage();
+    };
+  }
+
+  showQuoteImage() {
+    if (this.quoteImg) {
+      this.quoteImg.style.visibility = "visible";
+      this.quoteImg.style.opacity = "1";
+    }
+  }
+
+  getCurrentTopic() {
+    return this.currentTopic;
+  }
+}
+
+class TopicRenderer {
+  constructor(jsonData) {
+    this.data = jsonData;
+    this.template = document
+      .querySelector("[data-topic-template]")
+      .cloneNode(true);
+    this.container = document.querySelector(
+      "[data-topic-template]"
+    ).parentElement;
+  }
+
+  renderTopics() {
+    this.container.innerHTML = "";
+
+    this.data.forEach((topic) => {
+      const clone = this.template.cloneNode(true);
+      const button = clone.querySelector("[data-topic]");
+      const textElement = clone.querySelector("p");
+
+      // Use centralized slug function
+      const topicSlug = createTopicSlug(topic.topicname);
+      button.setAttribute("data-topic", topicSlug);
+
+      if (textElement) {
+        textElement.textContent = topic.topicname;
+      }
+
+      this.container.append(clone);
+    });
+  }
+}
+
+class TopicContentRenderer {
+  constructor(jsonData) {
+    this.data = jsonData;
+    this.headingElement = document.querySelector("[data-topic-heading]");
+    this.summaryElement = document.querySelector("[data-topic-summary]");
+    this.headerTitleElement = document.querySelector(
+      "[data-topic-header-title]"
+    );
+
+    this.currentTopic = null;
+    this.setupTopicChangeListener();
+  }
+
+  setupTopicChangeListener() {
+    document.addEventListener("topicChange", (e) => {
+      const selectedTopic = e.detail.topic.toLowerCase();
+      this.updateContent(selectedTopic);
+    });
+  }
+
+  updateContent(topicName) {
+    const topicData = this.data.find((topic) => topic.topicname === topicName);
+
+    if (topicData) {
+      if (this.headingElement && topicData.heading) {
+        this.headingElement.innerHTML = topicData.heading;
+      }
+
+      if (this.summaryElement && topicData.summary) {
+        this.summaryElement.innerHTML = topicData.summary;
+      }
+
+      if (this.headerTitleElement && topicData.headerTitle) {
+        this.headerTitleElement.innerHTML = topicData.headerTitle;
+      }
+
+      this.currentTopic = topicName;
+      console.log(`Updated topic content for: ${topicName}`, topicData);
+    }
+  }
+}
+
+class SeasonSwitchManager {
+  constructor(seasonController) {
+    this.seasonController = seasonController;
+    this.seasonSwitch = document.querySelector(".navbar_season-switch");
+    this.init();
+  }
+
+  init() {
+    if (!this.seasonSwitch) return;
+
+    this.setInitialSeasonFromURL();
+    this.seasonSwitch.addEventListener(
+      "click",
+      this.handleSeasonSwitch.bind(this)
+    );
+    this.setupBrowserNavigation();
+  }
+
+  setInitialSeasonFromURL() {
+    const initialState = URLManager.getInitialState();
+    const dataDefault = this.seasonSwitch.getAttribute("data-default-season");
+    const defaultSeason = ["summer", "winter"].includes(dataDefault)
+      ? dataDefault
+      : "summer";
+
+    // URL parameter has precedence, otherwise use data-default-season
+    const initialSeason = initialState.season || defaultSeason;
+
+    // Update UI to match initial season
+    const isSummer = initialSeason === "summer";
+    this.seasonSwitch.setAttribute("aria-checked", isSummer ? "true" : "false");
+
+    // Also update the SeasonController if it differs
+    if (this.seasonController.getCurrentSeason() !== initialSeason) {
+      this.seasonController.currentSeason = initialSeason; // Direct assignment to avoid triggering events
+    }
+
+    console.log(
+      `🌍 Initial season: ${initialSeason} (URL: ${
+        initialState.season || "none"
+      }, HTML default: ${dataDefault})`
+    );
+  }
+
+  setupBrowserNavigation() {
+    URLManager.setupBrowserNavigation((newState) => {
+      const currentSeason = this.getCurrentSeason();
+      if (newState.season !== currentSeason) {
+        const isSummer = newState.season === "summer";
+        this.seasonSwitch.setAttribute(
+          "aria-checked",
+          isSummer ? "true" : "false"
+        );
+        this.seasonController.switchSeason(newState.season);
+      }
+    });
+  }
+
+  getCurrentSeason() {
+    return this.seasonSwitch.getAttribute("aria-checked") === "true"
+      ? "summer"
+      : "winter";
+  }
+
+  handleSeasonSwitch(evt) {
+    const el = evt.target.closest('[role="switch"]');
+    if (!el) return;
+
+    const isCurrentlySummer = el.getAttribute("aria-checked") === "true";
+    const newSeason = isCurrentlySummer ? "winter" : "summer";
+
+    el.setAttribute("aria-checked", isCurrentlySummer ? "false" : "true");
+    this.seasonController.switchSeason(newSeason);
+  }
+}
+
+class GallerySystem {
+  constructor() {
+    this.parser = new GalleryDataParser();
+    this.data = this.parser.parse();
+    console.log(this.data);
+
+    // FIXED: Determine the actual initial season BEFORE creating any components
+    const initialState = URLManager.getInitialState();
+    const seasonSwitch = document.querySelector(".navbar_season-switch");
+    const htmlDefaultSeason = seasonSwitch?.getAttribute("data-default-season");
+    
+    // Validate HTML default season
+    const validSeasons = ["summer", "winter"];
+    const fallbackSeason = "summer"; // Only used as absolute fallback
+    
+    let finalInitialSeason;
+    
+    // Priority order: URL parameter > HTML data attribute > fallback
+    if (initialState.season && validSeasons.includes(initialState.season)) {
+      finalInitialSeason = initialState.season;
+    } else if (htmlDefaultSeason && validSeasons.includes(htmlDefaultSeason)) {
+      finalInitialSeason = htmlDefaultSeason;
+    } else {
+      finalInitialSeason = fallbackSeason;
+    }
+
+    console.log(`🌍 Determined initial season: ${finalInitialSeason}`);
+
+    // FIXED: Initialize SeasonController with the correctly determined season
+    this.seasonController = new SeasonController(finalInitialSeason);
+    this.currentTopic = null;
+
+    this.heroImageManager = null;
+    this.galleryImageRenderer = null;
+    this.topicSwiperManager = null;
+    this.gallerySwiperManager = null;
+    this.quoteImageManager = null;
+
+    this.init();
+  }
+
+  init() {
+    this.renderStaticContent();
+    this.initializeComponents();
+    this.setupEventListeners();
+
+    // Pass the season controller to SeasonSwitchManager
+    new SeasonSwitchManager(this.seasonController);
+  }
+
+  renderStaticContent() {
+    const topicRenderer = new TopicRenderer(this.data);
+    topicRenderer.renderTopics();
+
+    const tabsRenderer = new GalleryTabsRenderer(this.data);
+    tabsRenderer.renderTabs();
+
+    const topicContentRenderer = new TopicContentRenderer(this.data);
+  }
+
+  setupEventListeners() {
+    document.addEventListener("topicChange", (e) => {
+      this.currentTopic = e.detail.topic.toLowerCase();
+    });
+  }
+
+  initializeComponents() {
+    // FIXED: Get the actual current season from the controller, not hardcoded
+    const currentSeason = this.seasonController.getCurrentSeason();
+    console.log(`🔧 Initializing components with season: ${currentSeason}`);
+
+    this.heroImageManager = new HeroImageManager(
+      this.data,
+      this.seasonController
+    );
+
+    // FIXED: Initialize with the correct season, not hardcoded summer
+    this.galleryImageRenderer = new GalleryImageRenderer(
+      this.data,
+      currentSeason
+    );
+    this.galleryImageRenderer.renderImages();
+
+    this.quoteImageManager = new QuoteImageManager(this.data, currentSeason);
+
+    // Initialize Swiper managers
+    this.topicSwiperManager = new TopicSwiperManager(this.data);
+    
+    // FIXED: Initialize with correct season
+    this.gallerySwiperManager = new GallerySwiperManager(
+      this.data,
+      currentSeason
+    );
+
+    // Register components with season controller
+    this.seasonController.registerComponent(this.galleryImageRenderer);
+    this.seasonController.registerComponent(this.quoteImageManager);
+    this.seasonController.registerComponent(this.gallerySwiperManager);
+
+    // Setup season change listeners
+    this.setupSeasonChangeListeners();
+  }
+
+  setupSeasonChangeListeners() {
+    this.seasonController.addEventListener("seasonChange", (e) => {
+      const { newSeason } = e.detail;
+
+      // Update components that don't auto-register
+      if (this.galleryImageRenderer) {
+        this.galleryImageRenderer.updateSeason(newSeason);
+      }
+
+      if (this.quoteImageManager) {
+        this.quoteImageManager.updateSeason(newSeason, this.currentTopic);
+      }
+
+      if (this.gallerySwiperManager) {
+        this.gallerySwiperManager.updateSeason(newSeason);
+      }
+    });
+  }
+}
+
+/******************************************************************************
+ * INITIALIZATION
+ *****************************************************************************/
+
+document.addEventListener("DOMContentLoaded", () => {
+  new GallerySystem();
+
+  /******************************************************************************
+   * TOPIC BANNER ANIMATION
+   *****************************************************************************/
+  let topicBannerTl;
+  document.addEventListener("topicChange", function (e) {
+    if (!e.detail.manual) return;
+    if (topicBannerTl) topicBannerTl.kill();
+    const bannerEl = document.querySelector(".topic_banner");
+    if (!bannerEl) return;
+    const newTopic = e.detail.topic;
+    const bannerText = document.getElementById("topic-banner-text");
+    if (bannerText) {
+      bannerText.textContent = newTopic;
+    }
+    topicBannerTl = gsap.timeline();
+    topicBannerTl.set(bannerEl, {
+      y: "-20vh",
+      opacity: 0,
+      filter: "blur(40px)",
+      display: "block",
+    });
+    topicBannerTl.to(bannerEl, {
+      y: 0,
+      opacity: 1,
+      filter: "blur(0px)",
+      duration: 0.4,
+      ease: "power2.out",
+    });
+    topicBannerTl.to(bannerEl, { duration: 2 });
+    topicBannerTl.to(bannerEl, {
+      y: "-20vh",
+      opacity: 0,
+      filter: "blur(40px)",
+      duration: 0.3,
+      onComplete: function () {
+        bannerEl.style.display = "none";
+      },
+    });
+  });
+});
+
+/******************************************************************************
+ * DATE PICKER & FORM SETUP WITH BIDIRECTIONAL SYNC
+ *****************************************************************************/
+
+document.addEventListener("DOMContentLoaded", function () {
+  let heroSelectedDates = [];
+  let heroAdultsCount = 2;
+  let heroChildrenCount = 0;
+  let formAdultsCount = 2;
+  let formChildrenCount = 0;
+  let formDateInstance = null;
+  let heroDateInstance = null;
+
+  // Sync flags to prevent infinite loops
+  let isSyncingToForm = false;
+  let isSyncingToHero = false;
+
+  // Kinder-Alter Felder anzeigen/ausblenden je nach Anzahl
+  function updateChildAgeItems(childCount) {
+    const wrapper = document.querySelector("[data-child-age-element]");
+    if (!wrapper) return;
+    const items = wrapper.querySelectorAll("[data-child-age-item]");
+    const count = Math.max(0, Math.min(childCount || 0, items.length));
+
+    if (count > 0) {
+      wrapper.style.display = "block";
+      wrapper.setAttribute("aria-hidden", "false");
+    } else {
+      wrapper.style.display = "none";
+      wrapper.setAttribute("aria-hidden", "true");
+    }
+
+    items.forEach((item, index) => {
+      const shouldShow = index < count;
+      const inputs = item.querySelectorAll("input, select, textarea");
+      if (shouldShow) {
+        item.style.display = "block";
+        item.setAttribute("aria-hidden", "false");
+        inputs.forEach((inp) => {
+          if (inp.dataset.originalName && !inp.name) {
+            inp.name = inp.dataset.originalName;
+          }
+          inp.disabled = false;
+        });
+        item.setAttribute("data-required", "");
+      } else {
+        item.style.display = "none";
+        item.setAttribute("aria-hidden", "true");
+        item.removeAttribute("data-required");
+        inputs.forEach((inp) => {
+          if (!inp.dataset.originalName) {
+            inp.dataset.originalName = inp.getAttribute("name") || "";
+          }
+          inp.value = "";
+          inp.disabled = true;
+          inp.removeAttribute("name");
+        });
+      }
+    });
+  }
+
+  function getMaxChildrenSelectable() {
+    const wrapper = document.querySelector("[data-child-age-element]");
+    if (!wrapper) return Infinity;
+    const items = wrapper.querySelectorAll("[data-child-age-item]");
+    const len = items ? items.length : 0;
+    return len > 0 ? len : Infinity;
+  }
+
+  function clampChildrenCount(value) {
+    const max = getMaxChildrenSelectable();
+    let v = typeof value === "number" ? value : 0;
+    if (v < 0) v = 0;
+    if (max !== Infinity && v > max) v = max;
+    return v;
+  }
+
+  function updateChildPlusMinusState(wrapperEl, currentCount) {
+    if (!wrapperEl) return;
+    const minusB = wrapperEl.querySelector('[data-controls="minus"]');
+    const plusB = wrapperEl.querySelector('[data-controls="plus"]');
+    if (minusB) {
+      if (currentCount === 0) minusB.classList.add("is-disabled");
+      else minusB.classList.remove("is-disabled");
+    }
+    const max = getMaxChildrenSelectable();
+    if (plusB) {
+      if (max !== Infinity && currentCount >= max)
+        plusB.classList.add("is-disabled");
+      else plusB.classList.remove("is-disabled");
+    }
+  }
+
+  function formatFancyRange(selectedDates, instance) {
+    if (!selectedDates || selectedDates.length < 1) return "";
+    return selectedDates
+      .map(function (d) {
+        return instance.formatDate(d, instance.config.dateFormat);
+      })
+      .join(" bis ");
+  }
+
+  function formatTechnicalRange(selectedDates) {
+    if (!selectedDates || selectedDates.length < 1) return "";
+    return selectedDates
+      .map(function (d) {
+        let yyyy = d.getFullYear();
+        let mm = ("0" + (d.getMonth() + 1)).slice(-2);
+        let dd = ("0" + d.getDate()).slice(-2);
+        return yyyy + "-" + mm + "-" + dd;
+      })
+      .join(" - ");
+  }
+
+  function updateNightsDisplay(selectedDates) {
+    const nightsEl = document.querySelector("[data-summary-nights]");
+    const container = nightsEl
+      ? nightsEl.closest(".form_picker-nights-wrapper")
+      : null;
+
+    if (!nightsEl || !container) return;
+
+    if (!selectedDates || selectedDates.length < 2) {
+      container.style.visibility = "hidden";
+      return;
+    }
+
+    const diff = Math.round((selectedDates[1] - selectedDates[0]) / 86400000);
+    const nights = diff < 1 ? 1 : diff;
+    container.style.visibility = "visible";
+
+    const label = tCount("nights", nights);
+    nightsEl.textContent = label;
+    const suffixEl =
+      container.querySelector("[data-summary-nights-suffix]") ||
+      container.querySelector("em");
+    if (suffixEl) {
+      suffixEl.textContent = t("nightsSuffix");
+    }
+  }
+
+  // ============================================================================
+  // SYNC FUNCTIONS - Keep hero and form in sync
+  // ============================================================================
+
+  function syncFormFromHero() {
+    if (isSyncingToForm) return;
+    isSyncingToForm = true;
+
+    console.log('🔄 Syncing FORM from HERO');
+
+    // Sync dates
+    if (formDateInstance && heroSelectedDates.length === 2) {
+      formDateInstance.setDate(heroSelectedDates, false);
+      const fancy = formatFancyRange(heroSelectedDates, formDateInstance);
+      const tech = formatTechnicalRange(heroSelectedDates);
+
+      const formDateVisible = document.querySelector(
+        '.form_picker-date[data-picker="date-text-form"]'
+      );
+      const formDateHidden = document.querySelector('input[name="Anreise-Abreise"]');
+
+      if (formDateVisible) formDateVisible.value = fancy || "";
+      if (formDateHidden) formDateHidden.value = tech;
+
+      updateNightsDisplay(heroSelectedDates);
+    }
+
+    // Sync adults
+    formAdultsCount = heroAdultsCount;
+    const formAdultsText = document.querySelector('.form_picker-persons [data-counter*="adults"]');
+    if (formAdultsText) {
+      const valA = tCount("adults", formAdultsCount);
+      if (formAdultsText.value !== undefined) {
+        formAdultsText.value = valA;
+      } else {
+        formAdultsText.textContent = valA;
+      }
+
+      const aWrap = formAdultsText.closest(".form_picker-persons-wrapper");
+      if (aWrap) {
+        const minusBtn = aWrap.querySelector('[data-controls="minus"]');
+        if (minusBtn) {
+          if (formAdultsCount === 1) {
+            minusBtn.classList.add("is-disabled");
+          } else {
+            minusBtn.classList.remove("is-disabled");
+          }
+        }
+      }
+    }
+
+    // Sync children
+    formChildrenCount = clampChildrenCount(heroChildrenCount);
+    const formChildrenText = document.querySelector('.form_picker-persons [data-counter*="child"]');
+    if (formChildrenText) {
+      const valC = tCount("children", formChildrenCount);
+      if (formChildrenText.value !== undefined) {
+        formChildrenText.value = valC;
+      } else {
+        formChildrenText.textContent = valC;
+      }
+
+      const cWrap = formChildrenText.closest(".form_picker-persons-wrapper");
+      if (cWrap) {
+        const minusBtn = cWrap.querySelector('[data-controls="minus"]');
+        if (minusBtn) {
+          if (formChildrenCount === 0) {
+            minusBtn.classList.add("is-disabled");
+          } else {
+            minusBtn.classList.remove("is-disabled");
+          }
+        }
+        updateChildPlusMinusState(cWrap, formChildrenCount);
+      }
+    }
+
+    updateChildAgeItems(formChildrenCount);
+    updateBookingButtons();
+
+    // Update form persons label with summary
+    updateFormPersonsLabel();
+
+    setTimeout(() => { isSyncingToForm = false; }, 100);
+  }
+
+  function updateFormPersonsLabel() {
+    // Update form picker persons label
+    const formPersonsLabel = document.querySelector('.form_picker-persons[data-picker="persons-text-form"]');
+    if (formPersonsLabel) {
+      const txt = personsSummary(formAdultsCount, formChildrenCount);
+      if (formPersonsLabel.value !== undefined) {
+        formPersonsLabel.value = txt;
+      } else {
+        formPersonsLabel.textContent = txt;
+      }
+    }
+  }
+
+  function updateHeroPersonsLabel() {
+    // Update hero picker persons label
+    const heroPersonsLabel = document.querySelector('[data-picker="persons-text"]');
+    if (heroPersonsLabel) {
+      const txt = personsSummary(heroAdultsCount, heroChildrenCount);
+      if (heroPersonsLabel.value !== undefined) {
+        heroPersonsLabel.value = txt;
+      } else {
+        heroPersonsLabel.textContent = txt;
+      }
+    }
+  }
+
+  function syncHeroFromForm() {
+    if (isSyncingToHero) return;
+    isSyncingToHero = true;
+
+    console.log('🔄 Syncing HERO from FORM');
+
+    // Sync dates
+    if (formDateInstance && formDateInstance.selectedDates.length === 2) {
+      heroSelectedDates = formDateInstance.selectedDates;
+      
+      if (heroDateInstance) {
+        heroDateInstance.setDate(heroSelectedDates, false);
+      }
+
+      const heroTextEl = document.querySelector('[data-picker="date-text"]');
+      if (heroTextEl) {
+        const fancy = formatFancyRange(heroSelectedDates, formDateInstance);
+        if (heroTextEl.value !== undefined) {
+          heroTextEl.value = fancy || t("selectDates");
+        } else {
+          heroTextEl.textContent = fancy || t("selectDates");
+        }
+      }
+    }
+
+    // Sync adults
+    heroAdultsCount = formAdultsCount;
+    const heroAdultsText = document.querySelector('[data-counter="adults-text"]');
+    if (heroAdultsText && !heroAdultsText.closest('.form_picker-persons')) {
+      const valA = tCount("adults", heroAdultsCount);
+      if (heroAdultsText.value !== undefined) {
+        heroAdultsText.value = valA;
+      } else {
+        heroAdultsText.textContent = valA;
+      }
+    }
+
+    // Sync children
+    heroChildrenCount = formChildrenCount;
+    const heroChildrenText = document.querySelector('[data-counter="childs-text"]');
+    if (heroChildrenText && !heroChildrenText.closest('.form_picker-persons')) {
+      const valC = tCount("children", heroChildrenCount);
+      if (heroChildrenText.value !== undefined) {
+        heroChildrenText.value = valC;
+      } else {
+        heroChildrenText.textContent = valC;
+      }
+    }
+
+    updateBookingButtons();
+
+    // Update hero persons label with summary
+    updateHeroPersonsLabel();
+
+    setTimeout(() => { isSyncingToHero = false; }, 100);
+  }
+
+  function updateBookingButtons() {
+    const data = {
+      dateFrom: '',
+      dateTo: '',
+      adults: heroAdultsCount,
+      children: heroChildrenCount
+    };
+
+    if (heroSelectedDates.length === 2) {
+      data.dateFrom = formatTechnicalRange(heroSelectedDates).split(' - ')[0];
+      data.dateTo = formatTechnicalRange(heroSelectedDates).split(' - ')[1];
+    }
+
+    const params = [];
+    if (data.dateFrom) params.push('calendar_date_from=' + encodeURIComponent(data.dateFrom));
+    if (data.dateTo) params.push('calendar_date_to=' + encodeURIComponent(data.dateTo));
+    if (data.adults) params.push('persons_adults=' + data.adults);
+    if (data.children) params.push('persons_children=' + data.children);
+
+    const bookingURL = params.length > 0 ? '/buchen#' + params.join('&') : '/buchen';
+
+    const bookingButtons = document.querySelectorAll('[data-custom="booking-button"]');
+    bookingButtons.forEach(function(btn) {
+      if (btn.tagName === 'A') {
+        btn.href = bookingURL;
+      } else {
+        const link = btn.querySelector('a');
+        if (link) link.href = bookingURL;
+      }
+    });
+
+    console.log('🔗 Updated ' + bookingButtons.length + ' booking buttons:', bookingURL);
+  }
+
+  // ============================================================================
+  // HERO PICKER SETUP
+  // ============================================================================
+
+  if (window.innerWidth >= 992) {
+    setTimeout(function () {
+      const compEl = document.querySelector(".picker_component");
+      if (compEl) compEl.classList.add("show");
+
+      heroDateInstance = flatpickr(".picker_date", {
+        mode: "range",
+        dateFormat: "D., d. M.",
+        minDate: "today",
+        locale: resolveFlatpickrLocale(),
+        static: true,
+        position: "above",
+        onReady: function (selectedDates, dateStr, instance) {
+          const cal = instance.calendarContainer;
+          if (cal) {
+            cal.classList.add("picker_initial-position");
+            const extra = cal.querySelectorAll("input[name^='field']");
+            extra.forEach((f) => f.removeAttribute("name"));
+          }
+        },
+        onChange: function (sel, ds, inst) {
+          heroSelectedDates = sel;
+          const heroTextEl = document.querySelector('[data-picker="date-text"]');
+          if (heroTextEl) {
+            if (heroTextEl.value !== undefined) {
+              heroTextEl.value = ds || t("selectDates");
+            } else {
+              heroTextEl.textContent = ds || t("selectDates");
+            }
+          }
+          
+          // Sync to form
+          syncFormFromHero();
+        },
+      });
+
+      // Hero persons popup
+      (function () {
+        const pickerTrigger = document.querySelector('[data-open-popup-persons=""]');
+        const pickerPopup = document.querySelector('[data-popup-persons=""]');
+        const pickerText = document.querySelector('[data-picker="persons-text"]');
+        const adultsCounterText = document.querySelector('[data-counter="adults-text"]');
+        const childrenCounterText = document.querySelector('[data-counter="childs-text"]');
+        const closeButton = pickerPopup ? pickerPopup.querySelector('[data-custom="submit-person"]') : null;
+        const controls = pickerPopup ? pickerPopup.querySelectorAll("[data-controls]") : null;
+        
+        if (!pickerTrigger || !pickerPopup || !closeButton || !controls) return;
+
+        pickerTrigger.addEventListener("click", function () {
+          if (pickerPopup.getAttribute("aria-hidden") === "true") {
+            pickerPopup.style.display = "block";
+            pickerPopup.style.opacity = 0;
+            requestAnimationFrame(() => {
+              pickerPopup.style.opacity = 1;
+              pickerPopup.setAttribute("aria-hidden", "false");
+              pickerTrigger.setAttribute("aria-expanded", "true");
+            });
+          }
+        });
+
+        function closePopup() {
+          const focusedElement = document.activeElement;
+          if (focusedElement && pickerPopup.contains(focusedElement)) {
+            focusedElement.blur();
+          }
+          pickerTrigger.setAttribute("aria-expanded", "false");
+          pickerPopup.style.opacity = 0;
+          setTimeout(() => {
+            pickerPopup.style.display = "none";
+            pickerPopup.setAttribute("aria-hidden", "true");
+          }, 300);
+        }
+
+        closeButton.addEventListener("click", function () {
+          if (pickerText) {
+            const txt = personsSummary(heroAdultsCount, heroChildrenCount);
+            if (pickerText.value !== undefined) {
+              pickerText.value = txt;
+            } else {
+              pickerText.textContent = txt;
+            }
+          }
+          closePopup();
+          
+          // Sync to form when closing popup
+          syncFormFromHero();
+        });
+
+        document.addEventListener("click", function (e) {
+          if (!pickerPopup.contains(e.target) && e.target !== pickerTrigger) {
+            closePopup();
+          }
+        });
+
+        controls.forEach(function (ctrl) {
+          ctrl.addEventListener("click", function () {
+            const t = ctrl.getAttribute("data-controls");
+            const wrap = ctrl.closest(".picker_persons-wrapper");
+            const cEl = wrap.querySelector("[data-counter]");
+            const cType = cEl ? cEl.dataset.counter : "";
+            
+            if (cType === "adults-text") {
+              if (t === "plus") heroAdultsCount++;
+              else if (t === "minus" && heroAdultsCount > 1) heroAdultsCount--;
+
+              if (adultsCounterText) {
+                const valA = tCount("adults", heroAdultsCount);
+                if (adultsCounterText.value !== undefined)
+                  adultsCounterText.value = valA;
+                else adultsCounterText.textContent = valA;
+              }
+
+              const minusB = wrap.querySelector('[data-controls="minus"]');
+              if (minusB) {
+                if (heroAdultsCount === 1) minusB.classList.add("is-disabled");
+                else minusB.classList.remove("is-disabled");
+              }
+
+              // Update hero persons label
+              updateHeroPersonsLabel();
+
+              // Sync to form
+              syncFormFromHero();
+
+            } else if (cType === "childs-text") {
+              if (t === "plus") heroChildrenCount++;
+              else if (t === "minus" && heroChildrenCount > 0) heroChildrenCount--;
+
+              heroChildrenCount = clampChildrenCount(heroChildrenCount);
+
+              if (childrenCounterText) {
+                const valC = tCount("children", heroChildrenCount);
+                if (childrenCounterText.value !== undefined)
+                  childrenCounterText.value = valC;
+                else childrenCounterText.textContent = valC;
+              }
+
+              updateChildPlusMinusState(wrap, heroChildrenCount);
+
+              // Update hero persons label
+              updateHeroPersonsLabel();
+
+              // Sync to form
+              syncFormFromHero();
+            }
+          });
+        });
+
+        const childRow = Array.from(pickerPopup.querySelectorAll(".picker_persons-wrapper")).find(
+          (w) => w.querySelector("[data-counter]")?.dataset.counter === "childs-text"
+        );
+        if (childRow) updateChildPlusMinusState(childRow, clampChildrenCount(heroChildrenCount));
+      })();
+
+      // Keep the transfer button for backwards compatibility
+      const heroRequestBtn = document.querySelector('[data-custom="transfer-hero-data"]');
+      if (heroRequestBtn) {
+        heroRequestBtn.addEventListener("click", function () {
+          syncFormFromHero();
+        });
+      }
+    }, 600);
+  }
+
+  // ============================================================================
+  // FORM PICKER SETUP
+  // ============================================================================
+
+  const formDateEl = document.querySelector('.form_picker-date[data-picker="date-text-form"]');
+  const formDateHiddenEl = document.querySelector('input[name="Anreise-Abreise"]');
+  
+  if (formDateEl) {
+    const flatpickrConfig = {
+      mode: "range",
+      dateFormat: "D., d. M.",
+      minDate: "today",
+      locale: resolveFlatpickrLocale(),
+      static: true,
+      position: "below",
+      onReady: function (sel, ds, inst) {
+        const cal = inst.calendarContainer;
+        if (cal) {
+          cal.classList.add("form_picker_initial-position");
+          const extraFields = cal.querySelectorAll("input[name^='field']");
+          extraFields.forEach((f) => f.removeAttribute("name"));
+        }
+      },
+      onChange: function (sel, ds, inst) {
+        if (!sel || sel.length === 0) {
+          formDateEl.value = "";
+        } else {
+          formDateEl.value = formatFancyRange(sel, inst);
+        }
+        if (formDateHiddenEl) {
+          formDateHiddenEl.value = formatTechnicalRange(sel);
+        }
+        updateNightsDisplay(sel);
+        
+        // Sync to hero
+        syncHeroFromForm();
+      },
+    };
+
+    formDateInstance = flatpickr(formDateEl, {
+      ...flatpickrConfig,
+      showMonths: window.innerWidth >= 992 ? 2 : 1,
+    });
+
+    window.addEventListener("resize", debounce(function () {
+      if (!formDateInstance) return;
+      const newShowMonths = window.innerWidth >= 992 ? 2 : 1;
+      if (formDateInstance.config.showMonths === newShowMonths) return;
+      const currentDates = formDateInstance.selectedDates;
+      formDateInstance.destroy();
+      formDateInstance = flatpickr(formDateEl, {
+        ...flatpickrConfig,
+        showMonths: newShowMonths,
+      });
+      if (currentDates?.length > 0) {
+        formDateInstance.setDate(currentDates);
+      }
+    }, 250));
+  }
+
+  function debounce(func, wait) {
+    let timeout;
+    return function () {
+      const context = this, args = arguments;
+      clearTimeout(timeout);
+      timeout = setTimeout(function () {
+        func.apply(context, args);
+      }, wait);
+    };
+  }
+
+  // Form persons controls
+  (function initFormPersons() {
+    const pCont = document.querySelector(".form_picker-persons");
+    if (!pCont) return;
+
+    const allWrappers = pCont.querySelectorAll(".form_picker-persons-wrapper");
+    if (allWrappers.length === 0) return;
+
+    let aWrap = null;
+    let formAdultsText = null;
+
+    for (let wrapper of allWrappers) {
+      const counterEl = wrapper.querySelector('[data-counter*="adults"]');
+      if (counterEl) {
+        aWrap = wrapper;
+        formAdultsText = counterEl;
+        break;
+      }
+    }
+
+    let cWrap = null;
+    let formChildsText = null;
+
+    for (let wrapper of allWrappers) {
+      const counterEl = wrapper.querySelector('[data-counter*="child"]');
+      if (counterEl) {
+        cWrap = wrapper;
+        formChildsText = counterEl;
+        break;
+      }
+    }
+
+    if (aWrap && formAdultsText) {
+      const valA = tCount("adults", formAdultsCount);
+      if (formAdultsText.value !== undefined) {
+        formAdultsText.value = valA;
+      } else {
+        formAdultsText.textContent = valA;
+      }
+
+      const aCtrls = aWrap.querySelectorAll("[data-controls]");
+      aCtrls.forEach(function (ctrl) {
+        ctrl.addEventListener("click", function () {
+          const action = ctrl.getAttribute("data-controls");
+
+          if (action === "plus") {
+            formAdultsCount++;
+          } else if (action === "minus" && formAdultsCount > 1) {
+            formAdultsCount--;
+          }
+
+          const newValA = tCount("adults", formAdultsCount);
+          if (formAdultsText.value !== undefined) {
+            formAdultsText.value = newValA;
+          } else {
+            formAdultsText.textContent = newValA;
+          }
+
+          const minusBtn = aWrap.querySelector('[data-controls="minus"]');
+          if (minusBtn) {
+            if (formAdultsCount === 1) {
+              minusBtn.classList.add("is-disabled");
+            } else {
+              minusBtn.classList.remove("is-disabled");
+            }
+          }
+
+          // Update form persons label
+          updateFormPersonsLabel();
+
+          // Sync to hero
+          syncHeroFromForm();
+        });
+      });
+
+      const initialMinusBtn = aWrap.querySelector('[data-controls="minus"]');
+      if (initialMinusBtn) {
+        if (formAdultsCount === 1) {
+          initialMinusBtn.classList.add("is-disabled");
+        } else {
+          initialMinusBtn.classList.remove("is-disabled");
+        }
+      }
+    }
+
+    if (cWrap && formChildsText) {
+      const valC = tCount("children", formChildrenCount);
+      if (formChildsText.value !== undefined) {
+        formChildsText.value = valC;
+      } else {
+        formChildsText.textContent = valC;
+      }
+
+      const cCtrls = cWrap.querySelectorAll("[data-controls]");
+      cCtrls.forEach(function (ctrl) {
+        ctrl.addEventListener("click", function () {
+          const action = ctrl.getAttribute("data-controls");
+
+          if (action === "plus") {
+            formChildrenCount++;
+          } else if (action === "minus" && formChildrenCount > 0) {
+            formChildrenCount--;
+          }
+
+          formChildrenCount = clampChildrenCount(formChildrenCount);
+
+          const newValC = tCount("children", formChildrenCount);
+          if (formChildsText.value !== undefined) {
+            formChildsText.value = newValC;
+          } else {
+            formChildsText.textContent = newValC;
+          }
+
+          const minusBtn = cWrap.querySelector('[data-controls="minus"]');
+          if (minusBtn) {
+            if (formChildrenCount === 0) {
+              minusBtn.classList.add("is-disabled");
+            } else {
+              minusBtn.classList.remove("is-disabled");
+            }
+          }
+
+          updateChildAgeItems(formChildrenCount);
+          updateChildPlusMinusState(cWrap, formChildrenCount);
+
+          // Update form persons label
+          updateFormPersonsLabel();
+
+          // Sync to hero
+          syncHeroFromForm();
+        });
+      });
+
+      setTimeout(() => {
+        updateChildAgeItems(formChildrenCount);
+        updateChildPlusMinusState(cWrap, clampChildrenCount(formChildrenCount));
+      }, 0);
+    } else {
+      formChildrenCount = 0;
+    }
+  })();
+
+  // Form validation (unchanged)
+  (function customValidationSetup() {
+    const myForm = document.querySelector("form[data-form-taxi-url]");
+    if (!myForm) return;
+    
+    function showElement(el, displayType = "block") {
+      el.style.display = displayType;
+      el.style.visibility = "visible";
+    }
+    function hideElement(el) {
+      el.style.display = "none";
+      el.style.visibility = "hidden";
+    }
+    
+    function validateRequiredFields(showErrors = false) {
+      let isFormValid = true;
+      let firstErrorElement = null;
+      
+      document.querySelectorAll("[data-required]").forEach((requiredGroup) => {
+        const inputs = requiredGroup.querySelectorAll("input, select, textarea");
+        let isGroupValid = true;
+        
+        inputs.forEach((input) => {
+          if (input.type === "checkbox" || input.type === "radio") {
+          } else {
+            if (input.value.trim() === "") {
+              isGroupValid = false;
+            }
+          }
+        });
+        
+        const checkable = Array.from(inputs).filter(
+          (input) => input.type === "checkbox" || input.type === "radio"
+        );
+        if (checkable.length > 0) {
+          if (!checkable.some((input) => input.checked)) {
+            isGroupValid = false;
+          }
+        }
+        
+        const errorElement = requiredGroup.querySelector(".form_error");
+        if (!isGroupValid) {
+          isFormValid = false;
+          if (showErrors && errorElement) {
+            showElement(errorElement, "block");
+            errorElement.setAttribute("aria-live", "polite");
+          }
+          if (!firstErrorElement) firstErrorElement = errorElement;
+        } else {
+          if (errorElement) {
+            hideElement(errorElement);
+            errorElement.removeAttribute("aria-live");
+          }
+        }
+      });
+      return { isFormValid, firstErrorElement };
+    }
+    
+    const taxiUrl = myForm.dataset.formTaxiUrl;
+    if (!taxiUrl) {
+      console.error("⚠️ data-form-taxi-url fehlt am <form>!");
+      const errorEl = document.createElement("div");
+      errorEl.className = "form_error form-taxi-config-error";
+      errorEl.textContent = "Dieses Formular ist nicht richtig konfiguriert. Bitte kontaktieren Sie den Betreiber.";
+      myForm.parentNode.insertBefore(errorEl, myForm);
+      myForm.style.display = "none";
+      return;
+    }
+    
+    myForm.action = taxiUrl;
+    const thankYouURL = window.location.origin + "/danke";
+    
+    myForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      const { isFormValid, firstErrorElement } = validateRequiredFields(true);
+      if (!isFormValid) {
+        if (firstErrorElement) {
+          firstErrorElement.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        return;
+      }
+      
+      const submitButton = myForm.querySelector('button[type="submit"], #submit-button');
+      let originalText = "";
+      if (submitButton) {
+        originalText = submitButton.textContent;
+        submitButton.disabled = true;
+        submitButton.textContent = "Bitte warten...";
+      }
+      
+      fetch(myForm.action, {
+        method: myForm.method || "POST",
+        body: new FormData(myForm),
+        headers: { Accept: "application/json" },
+      })
+        .then((response) => {
+          if (response.ok) {
+            window.location.href = thankYouURL;
+          } else {
+            throw new Error("Fehler beim Absenden des Formulars.");
+          }
+        })
+        .catch((error) => {
+          console.error(error);
+          const errorMessage = myForm.querySelector(".form_error-message");
+          if (errorMessage) {
+            showElement(errorMessage, "block");
+          }
+          if (submitButton) {
+            submitButton.disabled = false;
+            submitButton.textContent = originalText;
+          }
+        });
+    });
+    
+    document.querySelectorAll("[data-required]").forEach((requiredGroup) => {
+      const inputs = requiredGroup.querySelectorAll("input, select, textarea");
+      inputs.forEach((input) => {
+        input.addEventListener("change", () => {
+          let isValidNow = true;
+          if (input.type === "checkbox" || input.type === "radio") {
+            const checkable = Array.from(
+              requiredGroup.querySelectorAll("input[type='checkbox'], input[type='radio']")
+            );
+            if (!checkable.some((inp) => inp.checked)) {
+              isValidNow = false;
+            }
+          } else {
+            if (input.value.trim() === "") {
+              isValidNow = false;
+            }
+          }
+          if (isValidNow) {
+            const errorElement = requiredGroup.querySelector(".form_error");
+            if (errorElement) hideElement(errorElement);
+          }
+        });
+      });
+    });
+  })();
+});
+
+/******************************************************************************
+ * NAV SHOW/HIDE
+ *****************************************************************************/
+
+(function () {
+  function createThrottledFunction(fn, limit = 100) {
+    let lastFunc;
+    let lastRan;
+    let ticking = false;
+
+    return function () {
+      const context = this;
+      const args = arguments;
+
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(() => {
+          ticking = false;
+        });
+      } else {
+        return;
+      }
+
+      if (!lastRan) {
+        fn.apply(context, args);
+        lastRan = Date.now();
+        return;
+      }
+
+      clearTimeout(lastFunc);
+
+      const delta = Date.now() - lastRan;
+
+      if (delta < limit) {
+        lastFunc = setTimeout(() => {
+          fn.apply(context, args);
+          lastRan = Date.now();
+        }, limit - delta);
+      } else {
+        fn.apply(context, args);
+        lastRan = Date.now();
+      }
+    };
+  }
+
+  const navbarComponent = document.querySelector(".navbar_component");
+  if (navbarComponent) {
+    setTimeout(() => {
+      navbarComponent.style.transition =
+        "opacity 300ms ease-out, visibility 300ms ease-out";
+      navbarComponent.style.visibility = "visible";
+      navbarComponent.style.opacity = "1";
+    }, 200);
+  }
+
+  const navBg = document.querySelector(".navbar_bg-layer");
+  const navMenu = document.querySelector(".navbar_menu");
+  const hero = document.querySelector("#hero");
+
+  const logoLink = document.querySelector(".navbar_logo-link");
+  const logoElement = document.querySelector(".navbar_logo");
+  const logoSvgs = logoLink ? Array.from(logoLink.querySelectorAll("svg")) : [];
+
+  if (!navBg || !navMenu || !hero) return;
+
+  const heroLogoColorAttr = logoLink
+    ? logoLink.getAttribute("data-logo-color-at-hero")
+    : null;
+  let navVisible = false;
+  let logoIsCustomColor = false;
+
+  function setLogoHeroColor() {
+    if (!heroLogoColorAttr || logoIsCustomColor) return;
+
+    if (logoElement) {
+      logoElement.style.transition = "color 300ms ease-out";
+      logoElement.style.color = heroLogoColorAttr;
+    }
+
+    logoSvgs.forEach((svg) => {
+      svg.style.transition = "color 300ms ease-out";
+      svg.style.color = heroLogoColorAttr;
+    });
+
+    logoIsCustomColor = true;
+  }
+
+  function resetLogoColor() {
+    if (!logoIsCustomColor) return;
+
+    if (logoElement) logoElement.style.color = "";
+    logoSvgs.forEach((svg) => {
+      svg.style.color = "";
+    });
+
+    logoIsCustomColor = false;
+  }
+
+  function showNav() {
+    navBg.classList.add("is-active");
+    navMenu.classList.add("is-active");
+    resetLogoColor();
+  }
+
+  function hideNav() {
+    navBg.classList.remove("is-active");
+    navMenu.classList.remove("is-active");
+    setLogoHeroColor();
+  }
+
+  function checkNavVisibility() {
+    const isMobile = window.innerWidth < 992;
+    const threshold = window.innerHeight * (isMobile ? 0.4 : 0.8);
+    const shouldShow = window.scrollY >= threshold;
+    if (shouldShow !== navVisible) {
+      if (shouldShow) {
+        showNav();
+      } else {
+        hideNav();
+      }
+      navVisible = shouldShow;
+    }
+  }
+
+  const throttledCheckNavVisibility = createThrottledFunction(
+    checkNavVisibility,
+    66
+  );
+  window.addEventListener("scroll", throttledCheckNavVisibility, {
+    passive: true,
+  });
+
+  checkNavVisibility();
+
+  if (!navVisible && heroLogoColorAttr) {
+    setLogoHeroColor();
+  }
+})();
+
+/******************************************************************************
+ * POPUP-SKRIPT MIT ATTRIBUTEN
+ *****************************************************************************/
+
+document.addEventListener("DOMContentLoaded", function () {
+  function openPopup(targetPopup) {
+    if (!targetPopup) return;
+
+    const previouslyFocused = document.activeElement;
+    targetPopup.setAttribute(
+      "data-previous-focus",
+      previouslyFocused
+        ? previouslyFocused.id || "document.body"
+        : "document.body"
+    );
+
+    targetPopup.setAttribute("aria-hidden", "false");
+    targetPopup.setAttribute("aria-modal", "true");
+
+    targetPopup.removeAttribute("inert");
+
+    document.body.classList.add("scroll-disable");
+
+    targetPopup.classList.remove("hide");
+
+    targetPopup.style.opacity = "0";
+    targetPopup.style.transition = "opacity 300ms ease-in-out";
+
+    requestAnimationFrame(() => {
+      targetPopup.style.opacity = "1";
+
+      setTimeout(() => {
+        const closeButton = targetPopup.querySelector(
+      '[data-close-popup="true"] button'
+    );
+    if (closeButton) {
+      closeButton.focus();
+    } else {
+      const focusableElements = targetPopup.querySelectorAll(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusableElements.length > 0) {
+        focusableElements[0].focus();
+      }
+    }
+  }, 100);
+});
+}
+function closePopup(targetPopup) {
+if (!targetPopup) return;
+const focusedElement = document.activeElement;
+if (focusedElement && targetPopup.contains(focusedElement)) {
+  focusedElement.blur();
+}
+
+targetPopup.setAttribute("aria-hidden", "true");
+targetPopup.removeAttribute("aria-modal");
+
+targetPopup.setAttribute("inert", "");
+
+document.body.classList.remove("scroll-disable");
+
+targetPopup.style.opacity = "0";
+targetPopup.addEventListener(
+  "transitionend",
+  () => {
+    targetPopup.classList.add("hide");
+
+    setTimeout(() => {
+      const previousFocusId = targetPopup.getAttribute(
+        "data-previous-focus"
+      );
+      if (previousFocusId) {
+        if (previousFocusId === "document.body") {
+          document.body.focus();
+        } else {
+          const previousElement = document.getElementById(previousFocusId);
+          if (previousElement) {
+            previousElement.focus();
+          }
+        }
+      }
+    }, 10);
+  },
+  { once: true }
+);
+}
+function bindPopupTriggers() {
+const triggers = document.querySelectorAll("[data-open-popup]");
+triggers.forEach((trigger) => {
+const clone = trigger.cloneNode(true);
+trigger.replaceWith(clone);
+});
+const freshTriggers = document.querySelectorAll("[data-open-popup]");
+freshTriggers.forEach((trigger) => {
+  trigger.addEventListener("click", function (event) {
+    if (
+      event.target.closest("[data-room-delete]") ||
+      event.target.closest("[data-offer-delete]")
+    ) {
+      return;
+    }
+
+    const popupName = this.getAttribute("data-open-popup");
+    const targetPopup = document.querySelector(
+      `[data-popup="${popupName}"]`
+    );
+    if (targetPopup) {
+      event.preventDefault();
+      openPopup(targetPopup);
+    }
+  });
+});
+}
+bindPopupTriggers();
+if (window.fsAttributes) {
+window.fsAttributes.push([
+"cmsnest",
+() => {
+bindPopupTriggers();
+},
+]);
+}
+document.querySelectorAll("[data-close-popup='true']").forEach((closer) => {
+closer.addEventListener("click", function (e) {
+const targetPopup = this.closest("[data-popup]");
+if (targetPopup) {
+closePopup(targetPopup);
+}
+});
+});
+document.addEventListener(
+"click",
+function (e) {
+const linkElement = e.target.closest('a[href^="#"]');
+if (linkElement && linkElement.closest('[data-close-popup="true"]')) {
+const targetPopup = linkElement.closest("[data-popup]");
+if (targetPopup) {
+closePopup(targetPopup);
+const href = linkElement.getAttribute("href");
+setTimeout(() => {
+const targetElement = document.querySelector(href);
+if (targetElement) {
+targetElement.scrollIntoView({ behavior: "smooth" });
+}
+}, 310);
+e.preventDefault();
+}
+}
+},
+true
+);
+document.addEventListener("keydown", function (event) {
+if (event.key === "Escape") {
+const activePopup = document.querySelector('[aria-modal="true"]');
+if (activePopup) {
+closePopup(activePopup);
+}
+}
+});
+});
+/******************************************************************************
+
+SWIPER GÄSTESTIMMEN
+*****************************************************************************/
+
+document.addEventListener("DOMContentLoaded", function () {
+const swiper = new Swiper(".swiper.is-reviews", {
+effect: "fade",
+fadeEffect: {
+crossFade: true,
+},
+autoHeight: true,
+slidesPerView: 1,
+spaceBetween: 32,
+rewind: true,
+navigation: {
+nextEl: ".reviews_next-btn",
+prevEl: ".reviews_prev-btn",
+},
+pagination: {
+el: ".reviews_bullets-wrapper",
+clickable: true,
+bulletClass: "reviews_bullet",
+bulletActiveClass: "is-current",
+},
+keyboard: {
+enabled: true,
+onlyInViewport: true,
+},
+breakpoints: {
+992: {
+slidesPerView: 1,
+spaceBetween: 32,
+},
+},
+});
+});
+/******************************************************************************
+
+ROOMS TABS & SWIPER
+*****************************************************************************/
+
+document.addEventListener("DOMContentLoaded", () => {
+const roomsSection = document.querySelector(".section_rooms");
+if (!roomsSection) return;
+const tabList = roomsSection.querySelector("[data-tab-list]");
+const tabItems = roomsSection.querySelectorAll(".rooms_tabs-collection-item");
+const triggerElements = roomsSection.querySelectorAll("[data-tab]");
+const tabContents = roomsSection.querySelectorAll("[data-target-tab]");
+function hideEmptyTabs() {
+let visibleTabCount = 0;
+let firstVisibleTabId = null;
+triggerElements.forEach((trigger) => {
+  const tabId = trigger.getAttribute("data-tab");
+  if (!tabId) return;
+
+  const tabContent = roomsSection.querySelector(
+    `[data-target-tab="${tabId}"]`
+  );
+  if (!tabContent) return;
+
+  const tabPane = tabContent.querySelector(".w-dyn-list");
+  if (!tabPane) return;
+
+  const emptyMessage = tabPane.querySelector(".w-dyn-empty");
+  const hasItems =
+    tabPane.querySelector(".w-dyn-items")?.children.length > 0;
+
+  const isEmpty =
+    (emptyMessage && getComputedStyle(emptyMessage).display !== "none") ||
+    !hasItems;
+
+  if (isEmpty) {
+    const tabItem = trigger.closest(".rooms_tabs-collection-item");
+    if (tabItem) tabItem.style.display = "none";
+  } else {
+    visibleTabCount++;
+    if (!firstVisibleTabId) firstVisibleTabId = tabId;
+  }
+});
+
+if (visibleTabCount === 0) {
+  roomsSection.style.display = "none";
+} else if (firstVisibleTabId) {
+  setActiveTab(firstVisibleTabId);
+  initSwiper(firstVisibleTabId);
+}
+
+return { visibleTabCount, firstVisibleTabId };
+}
+if (tabList) {
+tabList.setAttribute("role", "tablist");
+}
+let currentSwiper = null;
+function setActiveTab(tabId) {
+triggerElements.forEach((trigger) => {
+trigger.classList.remove("is-custom-current");
+});
+tabItems.forEach((tabItem) => {
+  tabItem.setAttribute("aria-selected", "false");
+
+  const childTrigger = tabItem.querySelector("[data-tab]");
+  if (childTrigger) {
+    childTrigger.removeAttribute("aria-selected");
+  }
+});
+
+tabContents.forEach((content) => {
+  content.classList.add("hide");
+  content.setAttribute("aria-hidden", "true");
+});
+
+const activeTrigger = roomsSection.querySelector(`[data-tab="${tabId}"]`);
+if (!activeTrigger) return;
+
+activeTrigger.classList.add("is-custom-current");
+
+const parentTabItem =
+  activeTrigger.closest('[role="tab"]') ||
+  activeTrigger.closest(".rooms_tabs-collection-item");
+if (parentTabItem) {
+  parentTabItem.setAttribute("aria-selected", "true");
+}
+
+const activeContent = roomsSection.querySelector(
+  `[data-target-tab="${tabId}"]`
+);
+if (activeContent) {
+  activeContent.classList.remove("hide");
+  activeContent.setAttribute("aria-hidden", "false");
+}
+}
+function initSwiper(tabId) {
+if (currentSwiper) {
+currentSwiper.destroy();
+currentSwiper = null;
+}
+const container = roomsSection.querySelector(`[data-swiper="${tabId}"]`);
+if (!container) return;
+const emptyMessage = container.querySelector(".w-dyn-empty");
+const hasItems =
+  container.querySelector(".w-dyn-items")?.children.length > 0;
+
+if (
+  (emptyMessage && getComputedStyle(emptyMessage).display !== "none") ||
+  !hasItems
+) {
+  return;
+}
+
+currentSwiper = new Swiper(container, {
+  ...swiperAnimationConfig,
+  autoHeight: false,
+  slidesPerView: 1.2,
+  spaceBetween: 16,
+  rewind: false,
+  navigation: {
+    nextEl: ".rooms_next-btn",
+    prevEl: ".rooms_prev-btn",
+  },
+  pagination: {
+    el: ".rooms_bullets-wrapper",
+    clickable: true,
+    bulletClass: "rooms_bullet",
+    bulletActiveClass: "is-current",
+  },
+  keyboard: {
+    enabled: true,
+    onlyInViewport: true,
+  },
+  breakpoints: {
+    790: {
+      slidesPerView: 2,
+      spaceBetween: 32,
+    },
+    1150: {
+      slidesPerView: 3,
+      spaceBetween: 32,
+    },
+    1440: {
+      slidesPerView: 3,
+      spaceBetween: 48,
+    },
+  },
+});
+}
+const { visibleTabCount, firstVisibleTabId } = hideEmptyTabs();
+if (visibleTabCount > 0) {
+triggerElements.forEach((trigger) => {
+if (
+trigger.closest(".rooms_tabs-collection-item")?.style.display !== "none"
+) {
+trigger.addEventListener("click", () => {
+const tabId = trigger.getAttribute("data-tab");
+setActiveTab(tabId);
+initSwiper(tabId);
+});
+}
+});
+}
+});
+/******************************************************************************
+
+OFFERS TABS & SWIPER
+*****************************************************************************/
+
+document.addEventListener("DOMContentLoaded", () => {
+const offersSection = document.querySelector(".section_offers");
+if (!offersSection) return;
+const tabList = offersSection.querySelector("[data-tab-list]");
+const tabItems = offersSection.querySelectorAll(
+".offers_tabs-collection-item"
+);
+const triggerElements = offersSection.querySelectorAll("[data-tab]");
+const tabContents = offersSection.querySelectorAll("[data-target-tab]");
+function hideEmptyTabs() {
+let visibleTabCount = 0;
+let firstVisibleTabId = null;
+triggerElements.forEach((trigger) => {
+  const tabId = trigger.getAttribute("data-tab");
+  if (!tabId) return;
+
+  const tabContent = offersSection.querySelector(
+    `[data-target-tab="${tabId}"]`
+  );
+  if (!tabContent) return;
+
+  const tabPane = tabContent.querySelector(".w-dyn-list");
+  if (!tabPane) return;
+
+  const emptyMessage = tabPane.querySelector(".w-dyn-empty");
+  const hasItems =
+    tabPane.querySelector(".w-dyn-items")?.children.length > 0;
+
+  const isEmpty =
+    (emptyMessage && getComputedStyle(emptyMessage).display !== "none") ||
+    !hasItems;
+
+  if (isEmpty) {
+    const tabItem = trigger.closest(".offers_tabs-collection-item");
+    if (tabItem) tabItem.style.display = "none";
+  } else {
+    visibleTabCount++;
+    if (!firstVisibleTabId) firstVisibleTabId = tabId;
+  }
+});
+
+if (visibleTabCount === 0) {
+  offersSection.style.display = "none";
+} else if (firstVisibleTabId) {
+  setActiveTab(firstVisibleTabId);
+  initSwiper(firstVisibleTabId);
+}
+
+return { visibleTabCount, firstVisibleTabId };
+}
+if (tabList) {
+tabList.setAttribute("role", "tablist");
+}
+let currentSwiper = null;
+function setActiveTab(tabId) {
+triggerElements.forEach((trigger) => {
+trigger.classList.remove("is-custom-current");
+});
+tabItems.forEach((tabItem) => {
+  tabItem.setAttribute("aria-selected", "false");
+
+  const childTrigger = tabItem.querySelector("[data-tab]");
+  if (childTrigger) {
+    childTrigger.removeAttribute("aria-selected");
+  }
+});
+
+tabContents.forEach((content) => {
+  content.classList.add("hide");
+  content.setAttribute("aria-hidden", "true");
+});
+
+const activeTrigger = offersSection.querySelector(`[data-tab="${tabId}"]`);
+if (!activeTrigger) return;
+
+activeTrigger.classList.add("is-custom-current");
+
+const parentTabItem =
+  activeTrigger.closest('[role="tab"]') ||
+  activeTrigger.closest(".offers_tabs-collection-item");
+if (parentTabItem) {
+  parentTabItem.setAttribute("aria-selected", "true");
+}
+
+const activeContent = offersSection.querySelector(
+  `[data-target-tab="${tabId}"]`
+);
+if (activeContent) {
+  activeContent.classList.remove("hide");
+  activeContent.setAttribute("aria-hidden", "false");
+}
+}
+function initSwiper(tabId) {
+if (currentSwiper) {
+currentSwiper.destroy();
+currentSwiper = null;
+}
+const container = offersSection.querySelector(`[data-swiper="${tabId}"]`);
+if (!container) return;
+const emptyMessage = container.querySelector(".w-dyn-empty");
+const hasItems =
+  container.querySelector(".w-dyn-items")?.children.length > 0;
+
+if (
+  (emptyMessage && getComputedStyle(emptyMessage).display !== "none") ||
+  !hasItems
+) {
+  return;
+}
+
+currentSwiper = new Swiper(container, {
+  ...swiperAnimationConfig,
+  autoHeight: false,
+  slidesPerView: 1.2,
+  spaceBetween: 16,
+  rewind: false,
+  navigation: {
+    nextEl: ".offers_next-btn",
+    prevEl: ".offers_prev-btn",
+  },
+  pagination: {
+    el: ".offers_bullets-wrapper",
+    clickable: true,
+    bulletClass: "offers_bullet",
+    bulletActiveClass: "is-current",
+  },
+  keyboard: {
+    enabled: true,
+    onlyInViewport: true,
+  },
+  breakpoints: {
+    790: {
+      slidesPerView: 2,
+      spaceBetween: 32,
+    },
+    1150: {
+      slidesPerView: 2,
+      spaceBetween: 32,
+    },
+    1440: {
+      slidesPerView: 2,
+      spaceBetween: 48,
+    },
+  },
+});
+}
+const { visibleTabCount, firstVisibleTabId } = hideEmptyTabs();
+if (visibleTabCount > 0) {
+triggerElements.forEach((trigger) => {
+if (
+trigger.closest(".offers_tabs-collection-item")?.style.display !==
+"none"
+) {
+trigger.addEventListener("click", () => {
+const tabId = trigger.getAttribute("data-tab");
+setActiveTab(tabId);
+initSwiper(tabId);
+});
+}
+});
+}
+});
+/******************************************************************************
+
+SWIPER SOCIAL MEDIA REVIEWS
+*****************************************************************************/
+
+document.addEventListener("DOMContentLoaded", function () {
+const swiper = new Swiper(".swiper.is-sm-reviews", {
+...swiperAnimationConfig,
+autoHeight: false,
+slidesPerView: 1.2,
+centeredSlides: true,
+initialSlide: 1,
+spaceBetween: 16,
+rewind: true,
+navigation: {
+nextEl: ".sm-reviews_next-btn",
+prevEl: ".sm-reviews_prev-btn",
+},
+keyboard: {
+enabled: true,
+onlyInViewport: true,
+},
+breakpoints: {
+630: {
+slidesPerView: 1.5,
+spaceBetween: 24,
+},
+992: {
+slidesPerView: 2.2,
+spaceBetween: 24,
+},
+1140: {
+centeredSlides: false,
+slidesPerView: 2,
+spaceBetween: 24,
+},
+},
+});
+});
+/******************************************************************************
+
+POPUP GALLERY SWIPER MIT THUMBS
+*****************************************************************************/
+
+document.addEventListener("DOMContentLoaded", function () {
+document.querySelectorAll(".popup_gallery").forEach((container) => {
+const mainSliderEl = container.querySelector(".swiper.is-popup");
+const thumbsSliderEl = container.querySelector(".swiper.is-popup-thumbs");
+const imgWrapper = container.querySelector(".popup_gallery-img-wrapper");
+const navPrev = container.querySelector(".popup_gallery-prev-btn");
+const navNext = container.querySelector(".popup_gallery-next-btn");
+if (!mainSliderEl) {
+  console.error(
+    "Kein Hauptslider-Element (.swiper.is-popup) im Container gefunden."
+  );
+  return;
+}
+
+const mainWrapper = mainSliderEl.querySelector(".swiper-wrapper.is-popup");
+if (!mainWrapper) {
+  console.error(
+    "Kein Wrapper im Hauptslider (.swiper-wrapper.is-popup) im Container gefunden."
+  );
+  return;
+}
+while (mainWrapper.firstChild) {
+  mainWrapper.removeChild(mainWrapper.firstChild);
+}
+
+if (!thumbsSliderEl) {
+  console.error(
+    "Kein Thumbs-Slider-Element (.swiper.is-popup-thumbs) im Container gefunden."
+  );
+  return;
+}
+
+const thumbsWrapper = thumbsSliderEl.querySelector(
+  ".swiper-wrapper.is-popup-thumbs"
+);
+if (!thumbsWrapper) {
+  console.error(
+    "Kein Wrapper im Thumbs-Slider (.swiper-wrapper.is-popup-thumbs) im Container gefunden."
+  );
+  return;
+}
+while (thumbsWrapper.firstChild) {
+  thumbsWrapper.removeChild(thumbsWrapper.firstChild);
+}
+
+if (!imgWrapper) {
+  console.error(
+    "Kein Bild-Wrapper (.popup_gallery-img-wrapper) im Container gefunden."
+  );
+  return;
+}
+
+const imgURLItems = imgWrapper.querySelectorAll(
+  ".popup_gallery-img-url[data-img-url]"
+);
+if (!imgURLItems.length) {
+  console.error(
+    "Keine Bild-URLs in .popup_gallery-img-url im Container gefunden."
+  );
+  return;
+}
+
+imgURLItems.forEach((item) => {
+  const imgURL = item.getAttribute("data-img-url");
+  if (imgURL) {
+    const slide = document.createElement("div");
+    slide.classList.add("swiper-slide", "is-popup");
+    const img = document.createElement("img");
+    img.src = imgURL;
+    img.loading = "lazy";
+    img.classList.add("popup_gallery-img");
+    slide.appendChild(img);
+    mainWrapper.appendChild(slide);
+
+    const thumbSlide = document.createElement("div");
+    thumbSlide.classList.add("swiper-slide", "is-popup-thumbs");
+    const thumbImg = document.createElement("img");
+    thumbImg.src = imgURL;
+    thumbImg.loading = "lazy";
+    thumbImg.classList.add("popup_gallery-thumb-img");
+    thumbSlide.appendChild(thumbImg);
+    thumbsWrapper.appendChild(thumbSlide);
+  }
+});
+
+if (!navPrev || !navNext) {
+  console.warn(
+    "Navigationselemente (.popup_gallery-prev-btn / .popup_gallery-next-btn) im Container nicht gefunden."
+  );
+}
+
+const thumbsSwiper = new Swiper(thumbsSliderEl, {
+  slidesPerView: 4.4,
+  spaceBetween: 8,
+  freeMode: true,
+  watchSlidesProgress: true,
+  mousewheel: {
+    forceToAxis: true,
+    sensitivity: 1,
+    releaseOnEdges: true,
+  },
+  breakpoints: {
+    480: {
+      slidesPerView: 5.3,
+      spaceBetween: 8,
+    },
+  },
+});
+
+const mainSwiper = new Swiper(mainSliderEl, {
+  slidesPerView: 1,
+  spaceBetween: 16,
+  navigation:
+    navPrev && navNext
+      ? {
+          nextEl: navNext,
+          prevEl: navPrev,
+        }
+      : false,
+  keyboard: {
+    enabled: true,
+    onlyInViewport: true,
+  },
+  mousewheel: {
+    forceToAxis: true,
+    sensitivity: 1,
+    releaseOnEdges: true,
+    thresholdDelta: 10,
+  },
+  thumbs: {
+    swiper: thumbsSwiper,
+  },
+  breakpoints: {
+    480: {
+      slidesPerView: 1,
+      spaceBetween: 16,
+    },
+    992: {
+      slidesPerView: 1,
+      spaceBetween: 32,
+    },
+  },
+});
+});
+});
+/******************************************************************************
+
+ROOMS & OFFERS TO FORM
+*****************************************************************************/
+
+document.addEventListener("click", function (e) {
+const roomElement = document.querySelector("[data-room-element]");
+const offerElement = document.querySelector("[data-offer-element]");
+const wrapper = document.querySelector("[data-room-offer-wrapper]");
+const roomInput = document.querySelector('[name="selected-room"]');
+const offerInput = document.querySelector('[name="selected-offer"]');
+const roomNameTarget = document.querySelector("[data-room-name-target]");
+const roomImgTarget = document.querySelector("[data-room-image-target]");
+const offerNameTarget = document.querySelector("[data-offer-name-target]");
+const offerImgTarget = document.querySelector("[data-offer-image-target]");
+const roomBtn = e.target.closest('[data-custom="select-room"]');
+if (roomBtn) {
+e.preventDefault();
+const popup = roomBtn.closest("[data-popup]");
+let card;
+let popupId;
+
+if (popup) {
+  popupId = popup.getAttribute("data-popup");
+  card = document.querySelector(`[data-popup-source="${popupId}"]`);
+} else {
+  card = roomBtn.closest(".rooms_card");
+  const detailsBtn = card.querySelector("[data-open-popup]");
+  if (detailsBtn) {
+    popupId = detailsBtn.getAttribute("data-open-popup");
+  }
+}
+
+if (!card) return;
+
+const nameEl = card.querySelector("[data-room-name]");
+const imgEl = card.querySelector("[data-room-image]");
+const name = nameEl ? nameEl.textContent.trim() : "";
+const img = imgEl ? imgEl.getAttribute("src") : "";
+
+if (roomNameTarget) {
+  if (roomNameTarget.tagName === "INPUT") {
+    roomNameTarget.value = name;
+  } else {
+    roomNameTarget.textContent = name;
+  }
+}
+
+if (roomImgTarget) roomImgTarget.src = img;
+if (roomInput) roomInput.value = name;
+
+if (roomElement) {
+  roomElement.style.display = "block";
+
+  const roomButton = roomElement.querySelector(
+    ".form_r-o-wrapper[data-open-popup]"
+  );
+  if (roomButton && popupId) {
+    roomButton.setAttribute("data-open-popup", popupId);
+  }
+}
+
+if (wrapper) wrapper.style.display = "flex";
+}
+const offerBtn = e.target.closest('[data-custom="select-offer"]');
+if (offerBtn) {
+e.preventDefault();
+const popup = offerBtn.closest("[data-popup]");
+let card;
+let popupId;
+
+if (popup) {
+  popupId = popup.getAttribute("data-popup");
+  card = document.querySelector(`[data-popup-source="${popupId}"]`);
+} else {
+  card = offerBtn.closest(".offers_card");
+  const detailsBtn = card.querySelector("[data-open-popup]");
+  if (detailsBtn) {
+    popupId = detailsBtn.getAttribute("data-open-popup");
+  }
+}
+
+if (!card) return;
+
+const nameEl = card.querySelector("[data-offer-name]");
+const imgEl = card.querySelector("[data-offer-image]");
+const name = nameEl ? nameEl.textContent.trim() : "";
+const img = imgEl ? imgEl.getAttribute("src") : "";
+
+if (offerNameTarget) {
+  if (offerNameTarget.tagName === "INPUT") {
+    offerNameTarget.value = name;
+  } else {
+    offerNameTarget.textContent = name;
+  }
+}
+
+if (offerImgTarget) offerImgTarget.src = img;
+if (offerInput) offerInput.value = name;
+
+if (offerElement) {
+  offerElement.style.display = "block";
+
+  const offerButton = offerElement.querySelector(
+    ".form_r-o-wrapper[data-open-popup]"
+  );
+  if (offerButton && popupId) {
+    offerButton.setAttribute("data-open-popup", popupId);
+  }
+}
+
+if (wrapper) wrapper.style.display = "flex";
+}
+const roomDelete = e.target.closest("[data-room-delete]");
+if (roomDelete) {
+e.preventDefault();
+e.stopPropagation();
+const event = e || window.event;
+if (event.stopImmediatePropagation) {
+  event.stopImmediatePropagation();
+}
+
+if (roomElement) roomElement.style.display = "none";
+if (roomInput) roomInput.value = "";
+if (roomNameTarget && roomNameTarget.tagName === "INPUT") {
+  roomNameTarget.value = "";
+}
+
+if (offerElement && offerElement.style.display === "none" && wrapper) {
+  wrapper.style.display = "none";
+}
+
+return false;
+}
+const offerDelete = e.target.closest("[data-offer-delete]");
+if (offerDelete) {
+e.preventDefault();
+e.stopPropagation();
+const event = e || window.event;
+if (event.stopImmediatePropagation) {
+  event.stopImmediatePropagation();
+}
+
+if (offerElement) offerElement.style.display = "none";
+if (offerInput) offerInput.value = "";
+if (offerNameTarget && offerNameTarget.tagName === "INPUT") {
+  offerNameTarget.value = "";
+}
+
+if (roomElement && roomElement.style.display === "none" && wrapper) {
+  wrapper.style.display = "none";
+}
+
+return false;
+}
+});
+/******************************************************************************
+
+ZENTRALE ARIA-KORREKTUREN FÜR BARRIEREFREIHEIT
+*****************************************************************************/
+document.addEventListener("DOMContentLoaded", function () {
+const ARIAHelper = {
+setRole: function (selector, role, attributes = {}) {
+const elements = document.querySelectorAll(selector);
+if (elements.length === 0) return;
+elements.forEach((el) => {
+el.setAttribute("role", role);
+Object.entries(attributes).forEach(([key, value]) => {
+el.setAttribute(key, value);
+});
+});
+},
+setupTablist: function (
+tabListSelector,
+tabItemsSelector,
+triggerSelector
+) {
+const tabLists = document.querySelectorAll(tabListSelector);
+tabLists.forEach((list) => {
+list.setAttribute("role", "tablist");
+});
+const tabItems = document.querySelectorAll(tabItemsSelector);
+tabItems.forEach((tabItem) => {
+tabItem.setAttribute("role", "tab");
+ const isActive =
+   tabItem.classList.contains("is-custom-current") ||
+   tabItem.classList.contains("is-active") ||
+   tabItem.querySelector(".is-custom-current, .is-active");
+
+ tabItem.setAttribute("aria-selected", isActive ? "true" : "false");
+});
+if (triggerSelector) {
+const triggers = document.querySelectorAll(triggerSelector);
+triggers.forEach((trigger) => {
+trigger.removeAttribute("aria-selected");
+});
+}
+},
+setupSwiperTabs: function () {
+this.setupTablist(
+".swiper-wrapper.is-topic",
+".swiper-wrapper.is-topic .swiper-slide",
+".topic_button"
+);
+this.setupTablist(
+".gallery_tabs-collection-list, .rooms_tabs-collection-list, .offers_tabs-collection-list",
+".gallery_tabs-collection-item, .rooms_tabs-collection-item, .offers_tabs-collection-item",
+'.gallery_tabs, [class*="tabs"]:not([role="tab"])'
+);
+},
+setupCarousel: function (wrapperSelector, slideSelector) {
+const wrappers = document.querySelectorAll(wrapperSelector);
+if (wrappers.length === 0) return;
+wrappers.forEach((wrapper) => {
+if (
+wrapper.getAttribute("role") === "list" ||
+!wrapper.getAttribute("role")
+) {
+wrapper.setAttribute("role", "region");
+wrapper.setAttribute("aria-roledescription", "carousel");
+}
+ const slides = wrapper.querySelectorAll(slideSelector);
+ slides.forEach((slide) => {
+   if (slide.getAttribute("role") !== "tab") {
+     slide.setAttribute("role", "group");
+     slide.setAttribute("aria-roledescription", "slide");
+   }
+ });
+});
+},
+initAll: function () {
+this.setupSwiperTabs();
+this.setupCarousel(
+".swiper-wrapper:not(.is-topic)",
+'.swiper-slide:not([role="tab"])'
+);
+},
+};
+
+ARIAHelper.initAll();
+setTimeout(ARIAHelper.initAll.bind(ARIAHelper), 1000);
+});
+/******************************************************************************
+
+LOCATION DROPDOWN AUTO-OPEN
+*****************************************************************************/
+document.addEventListener("DOMContentLoaded", function () {
+function setupLocationDropdownLinks() {
+const locationLinks = document.querySelectorAll('a[href="#location"]');
+if (!locationLinks.length) return;
+const locationDropdownCheckbox = document.querySelector(
+".location_dropdown-checkbox"
+);
+const contentWrapper = document.querySelector(".location_content-wrapper");
+let focusableElement = null;
+if (contentWrapper) {
+focusableElement = contentWrapper.querySelector(
+'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+);
+}
+if (!locationDropdownCheckbox) return;
+locationLinks.forEach((link) => {
+link.addEventListener(
+"click",
+function (e) {
+requestAnimationFrame(() => {
+locationDropdownCheckbox.checked = true;
+     if (focusableElement) {
+       focusableElement.focus();
+     }
+   });
+ },
+ { passive: true }
+);
+});
+}
+
+setupLocationDropdownLinks();
+});
